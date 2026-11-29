@@ -238,7 +238,10 @@ const PlayerCardItem = memo(({ player, isFollowed, followConfig, mode = 'directo
               </span>
             </div>
           )}
-          {!isPlayerRetiredStatus(player) && player.type === 'women' && player.junisenClass && player.junisenClass !== '-' && (
+          {!isPlayerRetiredStatus(player) &&
+            player.type === 'women' &&
+            player.junisenClass &&
+            !['-', '－', '参加棋戦', '未参加', 'なし', '順位戦なし', '女流順位戦なし'].includes(player.junisenClass.trim()) && (
             <div className="flex items-center gap-1.5 flex-wrap my-1">
               <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-zinc-800/90 text-zinc-300 border border-zinc-700">
                 女流順位戦 {player.junisenClass}
@@ -344,7 +347,7 @@ const PlayerCardItem = memo(({ player, isFollowed, followConfig, mode = 'directo
             </button>
           ) : isFollowed && followConfig ? (
             <OshiBadgeTag badge={followConfig.badge} size="sm" />
-          ) : (
+          ) : !isPlayerRetiredStatus(player) ? (
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -356,7 +359,7 @@ const PlayerCardItem = memo(({ player, isFollowed, followConfig, mode = 'directo
               <Heart size={13} className="fill-white" />
               <span>推し登録</span>
             </button>
-          )}
+          ) : null}
           <ChevronRight size={16} className="text-zinc-500 group-hover:text-amber-400 group-hover:translate-x-0.5 transition" />
         </div>
       </div>

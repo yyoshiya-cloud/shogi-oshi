@@ -22,6 +22,7 @@ import {
   isPlayerOnLeave,
   mergePreservingManualFields,
 } from '../utils/playerUtils';
+import { getPlayerFurigana } from '../utils/playerFurigana';
 
 let tursoClient: Client | null = null;
 let initPromise: Promise<void> | null = null;
@@ -346,10 +347,16 @@ function repairLegacyPlayerFields(src: any): Player {
     }
   }
 
+  const resolvedFurigana =
+    (src.furigana ? String(src.furigana).trim() : '') ||
+    getPlayerFurigana({ id: idStr, name: String(src.name) }) ||
+    undefined;
+
   const playerObj: Player = {
     ...src,
     id: idStr,
     name: String(src.name),
+    ...(resolvedFurigana ? { furigana: resolvedFurigana } : {}),
     formerName: src.formerName || src.former_name || undefined,
     type: resolvedType as any,
     affiliation: src.affiliation || '日本将棋連盟',

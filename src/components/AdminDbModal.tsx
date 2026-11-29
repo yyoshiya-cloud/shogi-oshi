@@ -50,6 +50,7 @@ import {
   getPlayerNumberPrefix,
   MANUAL_FIELD_LABELS,
 } from '../utils/playerUtils';
+import { getPlayerFurigana } from '../utils/playerFurigana';
 import { isProtectedMatchResult } from '../utils/resultProtection';
 import type {
   Player,
@@ -539,7 +540,7 @@ export const AdminDbModal: React.FC<AdminDbModalProps> = ({
   const selectPlayerForProfileEdit = (p: Player) => {
     const normalizedBirthDate = normalizeDateToYyyyMmDd(p.birthDate || '');
     const computedAge = calculateAgeFromBirthDateString(normalizedBirthDate);
-    const retired = isPlayerRetired(p);
+    const retired = isPlayerRetiredStatus(p);
 
     let initialDan = (p.danRank || '').trim().replace(/１/g, '1').replace(/２/g, '2');
     let initialRank = (p.rank || '').trim().replace(/１/g, '1').replace(/２/g, '2');
@@ -566,6 +567,7 @@ export const AdminDbModal: React.FC<AdminDbModalProps> = ({
 
     setEditingProfile({
       ...p,
+      furigana: p.furigana || getPlayerFurigana(p),
       rank: initialRank,
       danRank: initialDan,
       birthDate: normalizedBirthDate,
@@ -2044,6 +2046,16 @@ export const AdminDbModal: React.FC<AdminDbModalProps> = ({
                             />
                           </div>
                           <div>
+                            <label className="text-[10px] text-zinc-400 block mb-0.5">ふりがな</label>
+                            <input
+                              type="text"
+                              placeholder="例: ふじい そうた"
+                              value={editingProfile.furigana || ''}
+                              onChange={(e) => setEditingProfile({ ...editingProfile, furigana: e.target.value })}
+                              className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-zinc-100 placeholder:text-zinc-600 focus:border-sky-500 focus:outline-none"
+                            />
+                          </div>
+                          <div>
                             <label className="text-[10px] text-zinc-400 block mb-0.5">区分</label>
                             <select
                               value={editingProfile.type}
@@ -2159,7 +2171,7 @@ export const AdminDbModal: React.FC<AdminDbModalProps> = ({
                             <input
                               type="text"
                               value={
-                                isPlayerRetired({
+                                isPlayerRetiredStatus({
                                   ...editingProfile,
                                   retirementDate: profileRetirementDate.trim() || editingProfile.retirementDate,
                                 })
@@ -2178,14 +2190,14 @@ export const AdminDbModal: React.FC<AdminDbModalProps> = ({
                               type="text"
                               disabled={
                                 editingProfile.type === 'women' ||
-                                isPlayerRetired({
+                                isPlayerRetiredStatus({
                                   ...editingProfile,
                                   retirementDate: profileRetirementDate.trim() || editingProfile.retirementDate,
                                 })
                               }
                               value={
                                 editingProfile.type === 'women' ||
-                                isPlayerRetired({
+                                isPlayerRetiredStatus({
                                   ...editingProfile,
                                   retirementDate: profileRetirementDate.trim() || editingProfile.retirementDate,
                                 })

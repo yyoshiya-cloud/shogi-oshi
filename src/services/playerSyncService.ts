@@ -9,6 +9,7 @@ import {
   normalizeShogiPlayerNameForMatch,
   mergePreservingManualFields,
 } from '../utils/playerUtils';
+import { getPlayerFurigana } from '../utils/playerFurigana';
 
 export interface ScrapeResult {
   success: boolean;
@@ -676,8 +677,10 @@ export async function scrapeAllActivePlayers(
               : existing?.goteWinRate || 0.5;
 
           if (existing) {
+            const resolvedFuri = existing.furigana || getPlayerFurigana({ id, name: cleanName }) || undefined;
             const scrapedUpdate: Player = {
               ...existing,
+              ...(resolvedFuri ? { furigana: resolvedFuri } : {}),
               affiliation: existing.affiliation || '日本将棋連盟',
               rank: siteRank || (existing.rank && !/^[一二三四五六七八九]段$|^女流[1-2]級$|^女流[初一二三四五六七八]段$/.test(existing.rank) ? existing.rank : ''),
               danRank: siteDan,
@@ -709,9 +712,11 @@ export async function scrapeAllActivePlayers(
             scrapedPlayers.push(updated);
           } else {
             const accent = getAccentColor('pro', '日本将棋連盟', finalRank);
+            const resolvedFuri = getPlayerFurigana({ id, name: cleanName }) || undefined;
             const newPlayer: Player = {
               id,
               name: cleanName,
+              ...(resolvedFuri ? { furigana: resolvedFuri } : {}),
               type: 'pro',
               affiliation: '日本将棋連盟',
               rank: siteRank,
@@ -871,8 +876,10 @@ export async function scrapeAllActivePlayers(
             'フリークラス';
 
           if (existing) {
+            const resolvedFuri = existing.furigana || getPlayerFurigana({ id, name: cleanName }) || undefined;
             const scrapedUpdate: Player = {
               ...existing,
+              ...(resolvedFuri ? { furigana: resolvedFuri } : {}),
               affiliation: existing.affiliation || '日本将棋連盟',
               rank: siteRank || (existing.rank && !/^[一二三四五六七八九]段$|^女流[1-2]級$|^女流[初一二三四五六七八]段$/.test(existing.rank) ? existing.rank : ''),
               danRank: siteDan,
@@ -905,9 +912,11 @@ export async function scrapeAllActivePlayers(
             scrapedPlayers.push(updated);
           } else {
             const accent = getAccentColor('women', '日本将棋連盟', finalRank);
+            const resolvedFuri = getPlayerFurigana({ id, name: cleanName }) || undefined;
             const newPlayer: Player = {
               id,
               name: cleanName,
+              ...(resolvedFuri ? { furigana: resolvedFuri } : {}),
               type: 'women',
               affiliation: '日本将棋連盟',
               rank: siteRank,
@@ -1131,8 +1140,14 @@ export async function scrapeAllActivePlayers(
 
         if (existing) {
           const existingHasFullBirthDate = Boolean(existing.birthDate && /^\d{4}/.test(existing.birthDate.trim()));
+          const resolvedFuri =
+            existing.furigana ||
+            (kana && /^[ぁ-んー\s\u3000]+$/.test(kana) ? kana : '') ||
+            getPlayerFurigana({ id, name: cleanName }) ||
+            undefined;
           const scrapedUpdate: Player = {
             ...existing,
+            ...(resolvedFuri ? { furigana: resolvedFuri } : {}),
             affiliation: 'LPSA',
             rank: lpsaRankOnly || (existing.rank && !/^[一二三四五六七八九]段$|^女流[1-2]級$|^女流[初一二三四五六七八]段$/.test(existing.rank) ? existing.rank : ''),
             danRank: lpsaDan || existing.danRank,
@@ -1164,9 +1179,14 @@ export async function scrapeAllActivePlayers(
           }
           scrapedPlayers.push(updated);
         } else {
+          const resolvedFuri =
+            (kana && /^[ぁ-んー\s\u3000]+$/.test(kana) ? kana : '') ||
+            getPlayerFurigana({ id, name: cleanName }) ||
+            undefined;
           const newPlayer: Player = {
             id,
             name: cleanName,
+            ...(resolvedFuri ? { furigana: resolvedFuri } : {}),
             type: 'women',
             affiliation: 'LPSA',
             rank: lpsaRankOnly,

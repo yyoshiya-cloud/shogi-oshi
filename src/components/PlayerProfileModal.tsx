@@ -4,6 +4,7 @@ import { Player, FollowedPlayerConfig, Match, ShogiMonthlyResult } from '../type
 import { PlayerStatsCharts, YearlyChartZoomModal } from './PlayerStatsCharts';
 import { getPlayerTotalTitles, getPlayerEiseiTitles, formatEiseiBadgeLabel, isEiseiPlayer } from '../utils/titleUtils';
 import { formatPlayerName, formatBirthDateWithAge, isPlayerOnLeave, formatPlayerLeavePeriod, isPlayerRetired, isPlayerRetiredStatus, formatPlayerRetirementDate, formatWinRate, isBoilerplateBio, formatPlayerRankAndDan, formatPlayerDanOnly, resolvePlayer, getPlayerNumberPrefix } from '../utils/playerUtils';
+import { getPlayerFurigana } from '../utils/playerFurigana';
 import { getStoredFiscalResults } from '../utils/storage';
 import { getTodayDateString } from '../utils/dateUtils';
 import results2026Json from '../data/results2026.json';
@@ -32,22 +33,31 @@ interface PlayerProfileModalProps {
 }
 
 function formatWomenJunisenClass(player: Player): string {
-  if (isPlayerRetired(player)) return '';
+  if (isPlayerRetiredStatus(player)) return '';
   if (player.heldTitles && player.heldTitles.includes('白玲')) {
     return '白玲（タイトル保持）';
   }
-  if (player.junisenClass && player.junisenClass !== '-' && player.junisenClass !== '参加棋戦') {
-    let clean = player.junisenClass.replace(/^白玲戦/g, '').trim();
-    if (clean.endsWith('位') || clean.includes('級')) {
-      return clean;
-    }
-    return clean;
+  const raw = (player.junisenClass || '').trim();
+  if (
+    !raw ||
+    raw === '-' ||
+    raw === '－' ||
+    raw === '参加棋戦' ||
+    raw === '未参加' ||
+    raw === 'なし' ||
+    raw === '順位戦なし' ||
+    raw === '女流順位戦なし' ||
+    raw.includes('不参加') ||
+    raw.includes('未参加')
+  ) {
+    return '';
   }
-  return '順位戦なし（女流クラス所属）';
+  const clean = raw.replace(/^白玲戦/g, '').trim();
+  return clean;
 }
 
 export function formatProRyuoClass(player: Player): string {
-  if (isPlayerRetired(player)) return '';
+  if (isPlayerRetiredStatus(player)) return '';
   if (player.type === 'women') return '未参加';
   if (player.ryuoClass && player.ryuoClass !== '-' && player.ryuoClass !== '参加棋戦' && player.ryuoClass !== '竜王戦参加') {
     return player.ryuoClass;
@@ -56,7 +66,7 @@ export function formatProRyuoClass(player: Player): string {
 }
 
 export function formatProJunisenClass(player: Player): string {
-  if (isPlayerRetired(player)) return '';
+  if (isPlayerRetiredStatus(player)) return '';
   if (player.type === 'women') return '未参加';
   if (player.junisenClass && player.junisenClass !== '-' && player.junisenClass !== '参加棋戦' && player.junisenClass !== '順位戦参加') {
     return player.junisenClass;
@@ -406,43 +416,50 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                     {formatPlayerRankAndDan(activePlayer)}
                   </span>
                 </div>
+                {getPlayerFurigana(activePlayer) && (
+                  <p className="text-[11px] sm:text-xs text-white/80 font-medium tracking-wider mt-0.5 leading-tight">
+                    {getPlayerFurigana(activePlayer)}
+                  </p>
+                )}
               </div>
             </div>
 
             {/* Action buttons (positioned cleanly with clear margins and no overlap with top-right X button) */}
             <div className="flex items-center gap-2 shrink-0 self-start sm:self-center mt-1 sm:mt-0">
-              {followedConfig ? (
-                <>
+              {!isPlayerRetiredStatus(activePlayer) && (
+                followedConfig ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIsConfigModalOpen(true)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 hover:bg-black/80 text-amber-300 font-bold text-xs border border-amber-500/40 shadow-sm transition cursor-pointer active:scale-95"
+                      title="推し設定（バッジ・推しカラー・応援メモ）を変更"
+                    >
+                      <Settings2 size={13} />
+                      <span>設定変更</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRemoveFollow(activePlayer.id);
+                        onClose();
+                      }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 hover:bg-rose-950/80 text-zinc-300 hover:text-rose-300 font-bold text-xs border border-white/20 shadow-sm transition cursor-pointer active:scale-95"
+                      title="推し解除"
+                    >
+                      <span>推し解除</span>
+                    </button>
+                  </>
+                ) : (
                   <button
                     type="button"
                     onClick={() => setIsConfigModalOpen(true)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 hover:bg-black/80 text-amber-300 font-bold text-xs border border-amber-500/40 shadow-sm transition cursor-pointer active:scale-95"
-                    title="推し設定（バッジ・推しカラー・応援メモ）を変更"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-stone-950 font-black text-xs shadow-md transition cursor-pointer active:scale-95"
                   >
-                    <Settings2 size={13} />
-                    <span>設定変更</span>
+                    <Heart size={14} className="fill-stone-950" />
+                    <span>推し登録する</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onRemoveFollow(activePlayer.id);
-                      onClose();
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 hover:bg-rose-950/80 text-zinc-300 hover:text-rose-300 font-bold text-xs border border-white/20 shadow-sm transition cursor-pointer active:scale-95"
-                    title="推し解除"
-                  >
-                    <span>推し解除</span>
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setIsConfigModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-stone-950 font-black text-xs shadow-md transition cursor-pointer active:scale-95"
-                >
-                  <Heart size={14} className="fill-stone-950" />
-                  <span>推し登録する</span>
-                </button>
+                )
               )}
             </div>
           </div>
@@ -555,16 +572,18 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
             <Trophy size={14} className={activeTab === 'results' ? 'text-amber-400' : 'text-zinc-500'} />
             <span>{resultsFiscalYear}年度 対局結果 ({playerOfficialResults.length})</span>
           </button>
-          <button
-            onClick={() => setActiveTab('matches')}
-            className={`py-2.5 px-3 sm:px-4 text-[10px] leading-[14px] font-bold border-b-2 transition whitespace-nowrap ${
-              activeTab === 'matches'
-                ? 'border-amber-400 text-amber-300'
-                : 'border-transparent text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            対局予定 ({playerUpcomingMatches.length})
-          </button>
+          {!isPlayerRetiredStatus(activePlayer) && (
+            <button
+              onClick={() => setActiveTab('matches')}
+              className={`py-2.5 px-3 sm:px-4 text-[10px] leading-[14px] font-bold border-b-2 transition whitespace-nowrap ${
+                activeTab === 'matches'
+                  ? 'border-amber-400 text-amber-300'
+                  : 'border-transparent text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              対局予定 ({playerUpcomingMatches.length})
+            </button>
+          )}
         </div>
 
         {/* Modal Scrollable Body */}

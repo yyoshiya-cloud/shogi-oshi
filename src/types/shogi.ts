@@ -29,6 +29,7 @@ export interface HeadToHeadRecord {
 export interface Player {
   id: string;
   name: string;
+  furigana?: string; // ふりがな（ひらがな）
   formerName?: string; // 旧姓・改名前の氏名
   type: PlayerType;
   affiliation?: PlayerAffiliation; // 日本将棋連盟 | LPSA | 無所属

@@ -877,6 +877,7 @@ export function normalizeAndCleanPlayersList(stored: Player[] | null | undefined
 
 export const EDITABLE_PLAYER_FIELDS = [
   'name',
+  'furigana',
   'formerName',
   'type',
   'affiliation',
@@ -912,6 +913,7 @@ export const EDITABLE_PLAYER_FIELDS = [
 
 export const MANUAL_FIELD_LABELS: Record<string, string> = {
   name: '氏名',
+  furigana: 'ふりがな',
   formerName: '旧氏名',
   type: '区分',
   affiliation: '所属',
