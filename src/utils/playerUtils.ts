@@ -353,6 +353,9 @@ export function isPlayerRetired(
   referenceDate?: string
 ): boolean {
   if (!player) return false;
+  if ((player as any).status === 'retired') {
+    return true;
+  }
 
   // 0. Explicit retirementDate check
   const retDate = (player.retirementDate || '').trim();
