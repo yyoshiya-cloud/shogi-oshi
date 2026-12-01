@@ -1,5 +1,6 @@
 import { ShogiMonthlyResult } from '../types/shogi';
 import { isProtectedMatchResult } from '../utils/resultProtection';
+import { normalizeShogiPlayerNameForMatch } from '../utils/playerUtils';
 import supplementMatchesJson from '../data/specialMatchesSupplement.json';
 
 const supplementMatches = supplementMatchesJson as ShogiMonthlyResult[];
@@ -61,27 +62,35 @@ export function enrichMonthlyResultsWithSupplements(
   }
 
   // Build an index of existing matches to prevent duplicates
-  // Keys: `${date}_${sortedSenteGote}_${tournament}`
   const existingKeys = new Set<string>();
   for (const r of cleanOfficial) {
-    const pKey = [r.sente.replace(/\s+/g, ''), r.gote.replace(/\s+/g, '')].sort().join('_');
+    const sNorm = normalizeShogiPlayerNameForMatch(r.sente || '');
+    const gNorm = normalizeShogiPlayerNameForMatch(r.gote || '');
+    const pKey = [sNorm, gNorm].sort().join('_');
     const tKey = cleanTournamentName(r.tournament);
     existingKeys.add(`${r.date}_${pKey}_${tKey}`);
-    // Also add looser key without tournament if date and players match
     existingKeys.add(`${r.date}_${pKey}`);
+    if (r.sentePlayerId && r.gotePlayerId) {
+      const idKey = [r.sentePlayerId, r.gotePlayerId].sort().join('_');
+      existingKeys.add(`${r.date}_id_${idKey}`);
+    }
   }
 
   const toAdd: ShogiMonthlyResult[] = [];
   for (const supp of supplements) {
-    const pKey = [supp.sente.replace(/\s+/g, ''), supp.gote.replace(/\s+/g, '')].sort().join('_');
+    const sNorm = normalizeShogiPlayerNameForMatch(supp.sente || '');
+    const gNorm = normalizeShogiPlayerNameForMatch(supp.gote || '');
+    const pKey = [sNorm, gNorm].sort().join('_');
     const tKey = cleanTournamentName(supp.tournament);
     const specificKey = `${supp.date}_${pKey}_${tKey}`;
     const broadKey = `${supp.date}_${pKey}`;
+    const idKey = supp.sentePlayerId && supp.gotePlayerId ? `${supp.date}_id_${[supp.sentePlayerId, supp.gotePlayerId].sort().join('_')}` : '';
 
-    if (!existingKeys.has(specificKey) && !existingKeys.has(broadKey)) {
+    if (!existingKeys.has(specificKey) && !existingKeys.has(broadKey) && (!idKey || !existingKeys.has(idKey))) {
       toAdd.push(supp);
       existingKeys.add(specificKey);
       existingKeys.add(broadKey);
+      if (idKey) existingKeys.add(idKey);
     }
   }
 

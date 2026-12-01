@@ -13,8 +13,7 @@ import {
   Trophy,
   Swords,
   ChevronDown,
-  ChevronUp,
-  Database
+  ChevronUp
 } from 'lucide-react';
 
 function getLastName(fullName: string): string {
@@ -38,7 +37,6 @@ interface MatchDetailModalProps {
   onClose: () => void;
   onNotificationSent?: () => void;
   onSelectPlayer?: (player: Player) => void;
-  onOpenAdminDb?: () => void;
 }
 
 export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
@@ -46,7 +44,6 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
   players,
   onClose,
   onSelectPlayer,
-  onOpenAdminDb,
 }) => {
   const [showAllHistory, setShowAllHistory] = useState(false);
 
@@ -328,7 +325,7 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
             </div>
           </div>
 
-          {/* Match Result Status (Managed via Admin DB Screen) */}
+          {/* Match Result Status */}
           <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="flex items-center gap-2 text-xs">
               <Trophy size={15} className="text-amber-400 shrink-0" />
@@ -340,20 +337,10 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
                   </span>
                 </span>
                 <span className="text-[11px] text-zinc-400">
-                  対局予定・勝敗結果の更新は管理画面（DB管理）から行えます。
+                  対局予定・勝敗結果は統合データベース（Turso）のデータをそのまま表示しています。
                 </span>
               </div>
             </div>
-            {onOpenAdminDb && (
-              <button
-                type="button"
-                onClick={onOpenAdminDb}
-                className="self-end sm:self-auto px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
-              >
-                <Database size={13} />
-                <span>DB管理で更新</span>
-              </button>
-            )}
           </div>
 
           {/* 直接対局記録（過去の対戦成績） */}

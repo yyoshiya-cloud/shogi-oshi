@@ -14,7 +14,7 @@ import type {
 import { PLAYERS_DATA, MATCHES_DATA } from '../data/shogiDatabase';
 import results2026Json from '../data/results2026.json';
 import { enrichAllResultsWithSupplements, enrichMonthlyResultsWithSupplements } from '../services/matchSupplementService';
-import { mergeProtectedWithOfficialResults } from '../utils/resultProtection';
+import { mergeProtectedWithOfficialResults, deduplicateMonthlyResults } from '../utils/resultProtection';
 import { getTodayDateString } from '../utils/dateUtils';
 import {
   normalizeShogiPlayerNameForMatch,
@@ -247,133 +247,41 @@ const KNOWN_WOMEN_PLAYER_IDS = new Set([
 
 function repairLegacyPlayerFields(src: any): Player {
   const idStr = String(src.id || '');
-  const manualList = Array.isArray(src.manualFields) ? src.manualFields : undefined;
-  const manualSet = new Set<string>(manualList || []);
-
-  const legacyCategory = String(src.category || '').trim().toLowerCase();
-  const legacyTitle = String(src.title || '').trim();
-  const legacyBio = String(src.bio || '').trim();
-  const legacyTitleHighlight = String(src.title_highlight || src.titleHighlight || '').trim();
-  const legacyStatus = String(src.status || '').trim().toLowerCase();
-
-  let rawRank = String(src.rank || '').trim().replace(/１/g, '1').replace(/２/g, '2');
-  let rawDan = String(src.danRank || src.dan_rank || '').trim().replace(/１/g, '1').replace(/２/g, '2');
-
-  const isFemaleHint =
+  const resolvedType: 'pro' | 'women' =
     src.type === 'women' ||
-    legacyCategory === 'female' ||
+    String(src.category || '').trim().toLowerCase() === 'female' ||
     idStr.startsWith('lady-') ||
-    KNOWN_WOMEN_PLAYER_IDS.has(idStr) ||
-    /女流/.test(`${rawRank} ${rawDan} ${legacyTitle}`);
-
-  const resolvedType: 'pro' | 'women' = isFemaleHint ? 'women' : 'pro';
-  const isPro = resolvedType !== 'women';
-
-  const womenDanRegex = /(女流[1-2]級|女流[初一二三四五六七八]段)/;
-  const proDanRegex = /([四五六七八九]段)/;
-
-  if (!isPro) {
-    if (!rawDan || !rawDan.includes('女流')) {
-      const womenDanMatch = `${legacyTitle} ${rawRank} ${rawDan}`.match(womenDanRegex);
-      if (womenDanMatch) {
-        rawDan = womenDanMatch[1];
-      } else if (/^([初一二三四五六七八]段|[1-2]級)$/.test(rawDan)) {
-        rawDan = `女流${rawDan}`;
-      }
-    }
-    if (!rawDan && rawRank) {
-      const m = rawRank.match(womenDanRegex);
-      if (m) rawDan = m[1];
-    }
-  } else if (!rawDan) {
-    const m = `${rawRank} ${legacyTitle}`.match(proDanRegex);
-    if (m) rawDan = m[1];
-  }
-
-  let rank = rawRank;
-  if (!rank && legacyTitle && !manualSet.has('rank')) {
-    rank = legacyTitle.split('（')[0].trim() || legacyTitle;
-  }
-  if (!rank && rawDan) {
-    rank = rawDan;
-  }
-
-  const photoUrl =
-    String(src.photoUrl || src.photo_url || src.avatar_url || src.avatarUrl || '').trim() ||
-    undefined;
-
-  let shortBio = String(src.shortBio || '').trim();
-  if (!shortBio && legacyBio && !manualSet.has('shortBio')) {
-    shortBio = legacyBio;
-  }
-
-  let highlights: string[] = Array.isArray(src.highlights) ? [...src.highlights] : [];
-  if (highlights.length === 0 && legacyTitleHighlight && !manualSet.has('highlights')) {
-    highlights = Array.from(
-      new Set(
-        legacyTitleHighlight
-          .split('・')
-          .map((s) => s.trim())
-          .filter(Boolean)
-      )
-    );
-  }
-
-  let retirementDate = src.retirementDate ? String(src.retirementDate).trim() : undefined;
-  if (!retirementDate && !manualSet.has('retirementDate')) {
-    retirementDate = extractRetirementDateFromTexts([
-      shortBio,
-      legacyBio,
-      legacyTitleHighlight,
-      ...highlights,
-    ]);
-  }
-  if (
-    legacyStatus === 'retired' &&
-    !retirementDate &&
-    !shortBio.includes('引退') &&
-    !rank.includes('引退') &&
-    !highlights.some((h) => h.includes('引退'))
-  ) {
-    shortBio = shortBio ? `${shortBio}（現役引退）` : '現役引退';
-  }
-
-  let leaveInfo = src.leaveInfo as Player['leaveInfo'] | undefined;
-  if (legacyStatus === 'on_leave' && !manualSet.has('leaveInfo')) {
-    if (!leaveInfo) {
-      leaveInfo = { isOnLeave: true };
-    } else if (leaveInfo.isOnLeave === undefined) {
-      leaveInfo = { ...leaveInfo, isOnLeave: true };
-    }
-  }
+    KNOWN_WOMEN_PLAYER_IDS.has(idStr)
+      ? 'women'
+      : 'pro';
 
   const resolvedFurigana =
-    (src.furigana ? String(src.furigana).trim() : '') ||
+    (src.furigana !== undefined ? src.furigana : undefined) ||
     getPlayerFurigana({ id: idStr, name: String(src.name) }) ||
     undefined;
 
-  const playerObj: Player = {
+  return {
     ...src,
     id: idStr,
     name: String(src.name),
     ...(resolvedFurigana ? { furigana: resolvedFurigana } : {}),
-    formerName: src.formerName || src.former_name || undefined,
-    type: resolvedType as any,
+    ...(src.formerName || src.former_name ? { formerName: src.formerName || src.former_name } : {}),
+    type: resolvedType,
     affiliation: src.affiliation || '日本将棋連盟',
-    rank,
-    danRank: rawDan || undefined,
+    rank: String(src.rank ?? ''),
+    ...(src.danRank || src.dan_rank ? { danRank: String(src.danRank || src.dan_rank) } : {}),
     playerNumber: src.playerNumber ?? src.player_number ?? undefined,
-    photoUrl,
-    birthDate: String(src.birthDate || src.birth_date || '1970-01-01'),
-    birthPlace: String(src.birthPlace || src.birth_place || src.hometown || ''),
-    master: String(src.master || ''),
-    style: (src.style || src.favorite_strategy || '居飛車') as any,
-    ryuoClass: String(src.ryuoClass || src.ryuo_class || ''),
-    junisenClass: String(src.junisenClass || src.junisen_class || src.meijin_class || ''),
+    photoUrl: src.photoUrl || src.photo_url || src.avatar_url || src.avatarUrl || undefined,
+    birthDate: String(src.birthDate ?? src.birth_date ?? ''),
+    birthPlace: String(src.birthPlace ?? src.birth_place ?? src.hometown ?? ''),
+    master: String(src.master ?? ''),
+    style: src.style || src.favorite_strategy || '居飛車',
+    ryuoClass: String(src.ryuoClass ?? src.ryuo_class ?? ''),
+    junisenClass: String(src.junisenClass ?? src.junisen_class ?? src.meijin_class ?? ''),
     heldTitles: Array.isArray(src.heldTitles) ? src.heldTitles : [],
     totalTitles: Number(src.totalTitles ?? 0),
-    titleHistory: String(src.titleHistory || ''),
-    eiseiTitles: Array.isArray(src.eiseiTitles) ? src.eiseiTitles : undefined,
+    titleHistory: String(src.titleHistory ?? ''),
+    ...(Array.isArray(src.eiseiTitles) ? { eiseiTitles: src.eiseiTitles } : {}),
     careerWins: Number(src.careerWins ?? src.win_count ?? 0),
     careerLosses: Number(src.careerLosses ?? src.loss_count ?? 0),
     careerWinRate: Number(src.careerWinRate ?? 0),
@@ -384,27 +292,18 @@ function repairLegacyPlayerFields(src: any): Player {
     rankingInFederation: src.rankingInFederation || {},
     colorAccent: String(src.colorAccent || '#f59e0b'),
     avatarBg: String(src.avatarBg || '#27272a'),
-    shortBio,
-    highlights,
+    shortBio: String(src.shortBio ?? src.bio ?? ''),
+    highlights: Array.isArray(src.highlights) ? src.highlights : [],
     yearRecords: Array.isArray(src.yearRecords) ? src.yearRecords : [],
-    senteWinRate: Number(src.senteWinRate || 0.5),
-    goteWinRate: Number(src.goteWinRate || 0.5),
+    senteWinRate: Number(src.senteWinRate ?? 0.5),
+    goteWinRate: Number(src.goteWinRate ?? 0.5),
     openingStats: Array.isArray(src.openingStats) ? src.openingStats : [],
     headToHead: Array.isArray(src.headToHead) ? src.headToHead : [],
     externalLinks: src.externalLinks || { officialProfile: src.source_url || '', kifuDatabase: '' },
-    manualFields: manualList,
-    retirementDate,
-    ...(leaveInfo ? { leaveInfo } : {}),
-  };
-
-  if (playerObj.type === 'women' || isPlayerRetired(playerObj)) {
-    playerObj.ryuoClass = '';
-  }
-  if (isPlayerRetired(playerObj)) {
-    playerObj.junisenClass = '';
-  }
-
-  return playerObj;
+    ...(Array.isArray(src.manualFields) ? { manualFields: src.manualFields } : {}),
+    ...(src.retirementDate ? { retirementDate: String(src.retirementDate) } : {}),
+    ...(src.leaveInfo ? { leaveInfo: src.leaveInfo } : {}),
+  } as Player;
 }
 
 export function normalizePlayerRecord(raw: any): Player | null {
@@ -1255,18 +1154,18 @@ export async function ensureTursoInitialized(): Promise<void> {
 
   initPromise = (async () => {
     const client = getTursoClient();
-    if (!isRemoteTursoConfigured()) {
-      await client.execute('PRAGMA journal_mode = DELETE');
+    // Remote Turso Cloud integrated database is strictly read-only from this app:
+    // never alter tables, migrate rows, delete matches, or overwrite data on init.
+    if (isRemoteTursoConfigured()) {
+      await client.execute('SELECT 1');
+      return;
     }
+
+    await client.execute('PRAGMA journal_mode = WAL');
+    await client.execute('PRAGMA synchronous = NORMAL');
     await client.batch(TABLE_STATEMENTS, 'write');
     await ensureSchemaMigrations(client);
     await client.batch(INDEX_STATEMENTS, 'write');
-
-    const today = getTodayDateString();
-    await client.execute({
-      sql: `DELETE FROM matches WHERE date != '' AND date < ?`,
-      args: [today],
-    });
 
     const [pCountRes, mCountRes, aCountRes] = await Promise.all([
       client.execute('SELECT COUNT(*) AS cnt FROM players'),
@@ -1298,8 +1197,38 @@ export async function ensureTursoInitialized(): Promise<void> {
         ],
       });
     }
-  })().catch((err) => {
+  })().catch(async (err) => {
     initPromise = null;
+    const errText = String(err?.message || err);
+    if (!isRemoteTursoConfigured() && (errText.includes('SQLITE_CORRUPT') || errText.includes('malformed'))) {
+      console.error('[Turso Init] Local SQLite DB is corrupt. Rebuilding from seed snapshot...', err);
+      try {
+        closeTurso();
+        const dbPath = path.join(process.cwd(), 'data', 'shogi.db');
+        if (fs.existsSync(dbPath)) {
+          const bak = path.join(process.cwd(), 'data', `shogi.db.corrupt-${Date.now()}`);
+          fs.renameSync(dbPath, bak);
+        }
+        for (const suffix of ['-wal', '-shm']) {
+          const sidecar = `${dbPath}${suffix}`;
+          if (fs.existsSync(sidecar)) {
+            fs.unlinkSync(sidecar);
+          }
+        }
+        const freshClient = getTursoClient();
+        await freshClient.execute('PRAGMA journal_mode = WAL');
+        await freshClient.execute('PRAGMA synchronous = NORMAL');
+        await freshClient.batch(TABLE_STATEMENTS, 'write');
+        await ensureSchemaMigrations(freshClient);
+        await freshClient.batch(INDEX_STATEMENTS, 'write');
+        const localSeed = readLocalSeedSnapshot();
+        await writeFullDatasetToTurso(freshClient, localSeed, { replaceExisting: true });
+        console.log('[Turso Init] Successfully auto-repaired corrupt local SQLite DB!');
+        return;
+      } catch (repairErr) {
+        console.error('[Turso Init] Failed to auto-repair corrupt local SQLite DB:', repairErr);
+      }
+    }
     throw err;
   });
 
@@ -2105,7 +2034,7 @@ export async function getAllMatchArchives(
       if (month) {
         res = await client.execute({
           sql: `SELECT month, results_json FROM match_archives WHERE month = ?`,
-          args: [month.replace(/[^0-9]/g, '')],
+          args: [month.trim()],
         });
       } else if (fiscalYear && !isNaN(fiscalYear)) {
         res = await client.execute({
@@ -2118,7 +2047,8 @@ export async function getAllMatchArchives(
 
       const out: Record<string, ShogiMonthlyResult[]> = {};
       for (const r of res.rows) {
-        out[String(r.month)] = parseJsonSafe<ShogiMonthlyResult[]>(r.results_json, []);
+        const list = parseJsonSafe<ShogiMonthlyResult[]>(r.results_json, []);
+        out[String(r.month)] = list;
       }
       return out;
     }, 'getAllMatchArchives');
@@ -2127,7 +2057,7 @@ export async function getAllMatchArchives(
       console.warn('[Turso Fallback] getAllMatchArchives failed; serving cached fallback:', (err as Error)?.message);
       const fallbackArchives = loadFallbackBootstrapBundle().fiscalResults;
       if (month) {
-        const cleanM = month.replace(/[^0-9]/g, '');
+        const cleanM = month.trim();
         return fallbackArchives[cleanM] ? { [cleanM]: fallbackArchives[cleanM] } : {};
       }
       if (fiscalYear && !isNaN(fiscalYear)) {
@@ -2171,65 +2101,67 @@ export async function upsertMonthArchive(
     mergedInput = mergeProtectedWithOfficialResults(existingList, results);
   }
 
-  const enriched = enrichMonthlyResultsWithSupplements(normalizedMonth, mergedInput);
-  const fiscalYear = getFiscalYearFromMonth(normalizedMonth);
-  const now = new Date().toISOString();
-
-  await client.execute({
-    sql: `INSERT OR REPLACE INTO match_archives (month, fiscal_year, count, results_json, source, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)`,
-    args: [normalizedMonth, fiscalYear, enriched.length, JSON.stringify(enriched), source, now],
-  });
-
-  return enriched;
-}
-
-export async function upsertMatchArchivesBulk(
-  archives: Record<string, ShogiMonthlyResult[]>,
-  source = 'sync'
-): Promise<number> {
-  await ensureTursoInitialized();
-  const client = getTursoClient();
-  const now = new Date().toISOString();
-  const preserveProtected = !DIRECT_ADMIN_ARCHIVE_SOURCES.has(source);
-
-  const existingByMonth = new Map<string, ShogiMonthlyResult[]>();
-  if (preserveProtected) {
-    const existingAll = await getAllMatchArchives();
-    for (const [k, v] of Object.entries(existingAll)) {
-      existingByMonth.set(k, v);
-    }
-  }
-
-  let totalMatches = 0;
-  let currentBatch: Array<{ sql: string; args: InValue[] }> = [];
-  let currentBytes = 0;
-
-  for (const [m, list] of Object.entries(archives)) {
-    if (!Array.isArray(list)) continue;
-    const normalizedMonth = m.replace(/[^0-9]/g, '');
-    if (normalizedMonth.length !== 6) continue;
-
-    const mergedInput = preserveProtected
-      ? mergeProtectedWithOfficialResults(existingByMonth.get(normalizedMonth) || [], list)
-      : list;
-
     const enriched = enrichMonthlyResultsWithSupplements(normalizedMonth, mergedInput);
-    totalMatches += enriched.length;
-    const jsonStr = JSON.stringify(enriched);
+    const deduped = deduplicateMonthlyResults(enriched);
+    const fiscalYear = getFiscalYearFromMonth(normalizedMonth);
+    const now = new Date().toISOString();
 
-    const stmt = {
+    await client.execute({
       sql: `INSERT OR REPLACE INTO match_archives (month, fiscal_year, count, results_json, source, updated_at)
         VALUES (?, ?, ?, ?, ?, ?)`,
-      args: [
-        normalizedMonth,
-        getFiscalYearFromMonth(normalizedMonth),
-        enriched.length,
-        jsonStr,
-        source,
-        now,
-      ] as InValue[],
-    };
+      args: [normalizedMonth, fiscalYear, deduped.length, JSON.stringify(deduped), source, now],
+    });
+
+    return deduped;
+  }
+
+  export async function upsertMatchArchivesBulk(
+    archives: Record<string, ShogiMonthlyResult[]>,
+    source = 'sync'
+  ): Promise<number> {
+    await ensureTursoInitialized();
+    const client = getTursoClient();
+    const now = new Date().toISOString();
+    const preserveProtected = !DIRECT_ADMIN_ARCHIVE_SOURCES.has(source);
+
+    const existingByMonth = new Map<string, ShogiMonthlyResult[]>();
+    if (preserveProtected) {
+      const existingAll = await getAllMatchArchives();
+      for (const [k, v] of Object.entries(existingAll)) {
+        existingByMonth.set(k, v);
+      }
+    }
+
+    let totalMatches = 0;
+    let currentBatch: Array<{ sql: string; args: InValue[] }> = [];
+    let currentBytes = 0;
+
+    for (const [m, list] of Object.entries(archives)) {
+      if (!Array.isArray(list)) continue;
+      const normalizedMonth = m.replace(/[^0-9]/g, '');
+      if (normalizedMonth.length !== 6) continue;
+
+      const mergedInput = preserveProtected
+        ? mergeProtectedWithOfficialResults(existingByMonth.get(normalizedMonth) || [], list)
+        : list;
+
+      const enriched = enrichMonthlyResultsWithSupplements(normalizedMonth, mergedInput);
+      const deduped = deduplicateMonthlyResults(enriched);
+      totalMatches += deduped.length;
+      const jsonStr = JSON.stringify(deduped);
+
+      const stmt = {
+        sql: `INSERT OR REPLACE INTO match_archives (month, fiscal_year, count, results_json, source, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?)`,
+        args: [
+          normalizedMonth,
+          getFiscalYearFromMonth(normalizedMonth),
+          deduped.length,
+          jsonStr,
+          source,
+          now,
+        ] as InValue[],
+      };
 
     if (currentBatch.length > 0 && (currentBytes + jsonStr.length > 450_000 || currentBatch.length >= 4)) {
       await client.batch(currentBatch, 'write');
@@ -2306,6 +2238,7 @@ function buildFiscalYearsSummary(archiveSummaries: MatchArchiveSummary[]) {
     fyMap.set(fy, { monthsCount: 0, matchesCount: 0 });
   }
   for (const arch of archiveSummaries) {
+    if (!/^\d{6}$/.test(arch.month)) continue;
     const fyEntry = fyMap.get(arch.fiscalYear) || { monthsCount: 0, matchesCount: 0 };
     fyEntry.monthsCount += 1;
     fyEntry.matchesCount += arch.count;
@@ -2444,7 +2377,7 @@ export async function getBootstrapBundle(): Promise<BootstrapBundle> {
         const list = parseJsonSafe<ShogiMonthlyResult[]>(r.results_json, []);
         fiscalResults[month] = list;
         if (typeof r.results_json === 'string') totalBytes += r.results_json.length;
-        const count = Number(r.count ?? list.length);
+        const count = list.length;
         const fy = Number(r.fiscal_year ?? getFiscalYearFromMonth(month));
         totalResults += count;
         archiveSummariesDesc.push({

@@ -1,7 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Player, YearRecord } from '../types/shogi';
-import { generateCompleteYearRecords } from '../utils/yearRecordsGenerator';
 import { isPlayerOnLeave, formatWinRate, formatPlayerRankAndDan } from '../utils/playerUtils';
 import {
   Trophy,
@@ -362,9 +361,12 @@ export const PlayerStatsCharts: React.FC<PlayerStatsChartsProps> = ({ player, on
 
   const onLeave = isPlayerOnLeave(player);
 
-  // Comprehensive 2021-2026 year records generated for all players
+  // Display year records directly as stored in the integrated DB (descending by year)
   const effectiveYearRecords = useMemo<YearRecord[]>(() => {
-    return generateCompleteYearRecords(player);
+    if (Array.isArray(player.yearRecords) && player.yearRecords.length > 0) {
+      return [...player.yearRecords].sort((a, b) => b.year - a.year);
+    }
+    return [];
   }, [player]);
 
   return (
@@ -918,7 +920,10 @@ export const YearlyChartZoomModal: React.FC<YearlyChartZoomModalProps> = ({
   initialYearIndex = null,
 }) => {
   const effectiveYearRecords = useMemo<YearRecord[]>(() => {
-    return generateCompleteYearRecords(player);
+    if (Array.isArray(player.yearRecords) && player.yearRecords.length > 0) {
+      return [...player.yearRecords].sort((a, b) => b.year - a.year);
+    }
+    return [];
   }, [player]);
 
   const [selectedYearIndex, setSelectedYearIndex] = useState<number | null>(

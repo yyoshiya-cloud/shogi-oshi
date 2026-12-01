@@ -4,7 +4,6 @@ import {
   getStoredFiscalResults,
   replaceStoredFiscalResults,
 } from '../utils/storage';
-import { updateMatchStatsData } from '../utils/yearRecordsGenerator';
 import { clearPlayerMatchCache } from '../services/shogiDbMatchEnrichment';
 import results2026Json from '../data/results2026.json';
 import {
@@ -169,7 +168,11 @@ export const MonthlyResultsView: React.FC<MonthlyResultsViewProps> = ({
       }
     };
     window.addEventListener('shogi_fiscal_results_updated', handleFiscalUpdate);
-    return () => window.removeEventListener('shogi_fiscal_results_updated', handleFiscalUpdate);
+    window.addEventListener('shogi_results_updated', handleFiscalUpdate);
+    return () => {
+      window.removeEventListener('shogi_fiscal_results_updated', handleFiscalUpdate);
+      window.removeEventListener('shogi_results_updated', handleFiscalUpdate);
+    };
   }, []);
 
   const [monthSortDir, setMonthSortDir] = useState<'desc' | 'asc'>('desc');
@@ -239,10 +242,9 @@ export const MonthlyResultsView: React.FC<MonthlyResultsViewProps> = ({
           all.push(...monthlyData[m.key]);
         }
       }
-      return all.sort((a, b) => b.date.localeCompare(a.date));
+      return all;
     }
-    const list = monthlyData[selectedMonth] || [];
-    return [...list].sort((a, b) => b.date.localeCompare(a.date));
+    return monthlyData[selectedMonth] || [];
   }, [monthlyData, selectedMonth, activeFiscalYearMonths]);
 
   // Calendar matrix and dates for selectedMonth
@@ -376,7 +378,6 @@ export const MonthlyResultsView: React.FC<MonthlyResultsViewProps> = ({
         const loadedData = json.data as Record<string, ShogiMonthlyResult[]>;
         setMonthlyData(loadedData);
         replaceStoredFiscalResults(loadedData);
-        updateMatchStatsData(loadedData);
         clearPlayerMatchCache();
         onUpdateResults?.(loadedData);
 

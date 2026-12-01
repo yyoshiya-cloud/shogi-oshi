@@ -8,9 +8,7 @@ import {
   Heart,
   Trophy,
   ChevronRight,
-  Plus,
-  Database,
-  Lock
+  Plus
 } from 'lucide-react';
 
 interface OshiDashboardProps {
@@ -22,7 +20,6 @@ interface OshiDashboardProps {
   onOpenDirectory: () => void;
   onOpenCalendar: () => void;
   onOpenResults?: () => void;
-  onOpenAdminDb?: () => void;
   onRemoveFollow: (playerId: string) => void;
   onToggleFollow?: (config: FollowedPlayerConfig) => void;
 }
@@ -36,7 +33,6 @@ export const OshiDashboard: React.FC<OshiDashboardProps> = ({
   onOpenDirectory,
   onOpenCalendar,
   onOpenResults,
-  onOpenAdminDb,
   onRemoveFollow,
   onToggleFollow,
 }) => {
@@ -381,32 +377,6 @@ export const OshiDashboard: React.FC<OshiDashboardProps> = ({
           </div>
         )}
       </div>
-
-      {/* Quick Shortcuts Bar */}
-      {onOpenAdminDb && (
-        <div className="pt-2">
-          <button
-            onClick={onOpenAdminDb}
-            className="w-full p-4 rounded-3xl bg-emerald-950/25 border border-emerald-500/35 hover:border-emerald-400 transition flex items-center justify-between text-left group cursor-pointer shadow-sm"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
-                <Database size={20} />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-emerald-200 font-serif-jp flex items-center gap-1.5">
-                  <span>棋士・女流棋士DB 管理</span>
-                  <Lock size={12} className="text-emerald-400 shrink-0" />
-                </h4>
-                <p className="text-xs text-zinc-400">
-                  DB管理・改名反映・JSON/Turso取込（パスワード保護）
-                </p>
-              </div>
-            </div>
-            <ChevronRight size={18} className="text-emerald-400/70 group-hover:text-emerald-300 transition shrink-0" />
-          </button>
-        </div>
-      )}
     </div>
   );
 };

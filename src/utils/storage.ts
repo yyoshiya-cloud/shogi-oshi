@@ -1,10 +1,8 @@
 import { FollowedPlayerConfig, PushNotificationItem, Match, Player, ShogiMonthlyResult } from '../types/shogi';
 import { PLAYERS_DATA } from '../data/shogiDatabase';
 import results2026Json from '../data/results2026.json';
-import { initializePlayerRecords } from './yearRecordsGenerator';
 import { filterBulletinNotifications } from './notificationFilter';
 import { getTodayDateString, getTodayInfo } from './dateUtils';
-import { enrichAllResultsWithSupplements } from '../services/matchSupplementService';
 
 
 const STORAGE_KEYS = {
@@ -181,78 +179,68 @@ export function saveStoredFollowed(data: FollowedPlayerConfig[], userEmail?: str
   }
 }
 
+let memoryPlayers: Player[] | null = null;
+
 export function getStoredPlayers(): Player[] {
+  if (memoryPlayers && memoryPlayers.length > 0) {
+    return memoryPlayers;
+  }
   try {
     pruneOldStorage();
-    if (PLAYERS_DATA.length === 0) {
-      return [];
-    }
     const raw = localStorage.getItem(STORAGE_KEYS.PLAYERS);
-    let players: Player[];
     if (!raw) {
-      players = PLAYERS_DATA;
-    } else {
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed) || parsed.length < 20) {
-        players = PLAYERS_DATA;
-      } else {
-        // Merge stored overrides with PLAYERS_DATA base
-        const staticMap = new Map<string, Player>(PLAYERS_DATA.map((p) => [p.id, p]));
-        players = parsed.map((p: any) => {
-          const base = staticMap.get(p.id) || p;
-          return {
-            ...base,
-            ...p,
-          };
-        });
-      }
+      return PLAYERS_DATA;
     }
-    return players.map(initializePlayerRecords);
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length < 20) {
+      return PLAYERS_DATA;
+    }
+    return parsed as Player[];
   } catch {
-    return PLAYERS_DATA.map(initializePlayerRecords);
+    return PLAYERS_DATA;
   }
 }
 
 export function saveStoredPlayers(data: Player[]): void {
+  memoryPlayers = data;
   try {
     pruneOldStorage();
-    // Save lightweight delta containing dynamic, profile override, and stats fields
-    const slim = data.map((p) => ({
-      id: p.id,
-      name: p.name,
-      formerName: p.formerName,
-      type: p.type,
-      affiliation: p.affiliation,
-      playerNumber: p.playerNumber,
-      style: p.style,
-      birthDate: p.birthDate,
-      birthPlace: p.birthPlace,
-      master: p.master,
-      currentYearWins: p.currentYearWins,
-      currentYearLosses: p.currentYearLosses,
-      currentYearWinRate: p.currentYearWinRate,
-      careerWins: p.careerWins,
-      careerLosses: p.careerLosses,
-      careerWinRate: p.careerWinRate,
-      yearRecords: p.yearRecords,
-      rank: p.rank,
-      danRank: p.danRank,
-      heldTitles: p.heldTitles,
-      totalTitles: p.totalTitles,
-      junisenClass: p.junisenClass,
-      ryuoClass: p.ryuoClass,
-      photoUrl: p.photoUrl,
-      shortBio: p.shortBio,
-      highlights: p.highlights,
-      leaveInfo: p.leaveInfo,
-      retirementDate: p.retirementDate,
-      ...(Array.isArray(p.manualFields) && p.manualFields.length > 0 ? { manualFields: p.manualFields } : {}),
-    }));
-    localStorage.setItem(STORAGE_KEYS.PLAYERS, JSON.stringify(slim));
+    localStorage.setItem(STORAGE_KEYS.PLAYERS, JSON.stringify(data));
   } catch {
-    // If quota is still somehow exceeded, attempt emergency prune and silently fail
+    // If localStorage quota is exceeded, keep full objects in memoryPlayers and fall back to minimal cache
     try {
       pruneOldStorage();
+      const slim = data.map((p) => ({
+        id: p.id,
+        name: p.name,
+        formerName: p.formerName,
+        type: p.type,
+        affiliation: p.affiliation,
+        playerNumber: p.playerNumber,
+        style: p.style,
+        birthDate: p.birthDate,
+        birthPlace: p.birthPlace,
+        master: p.master,
+        currentYearWins: p.currentYearWins,
+        currentYearLosses: p.currentYearLosses,
+        currentYearWinRate: p.currentYearWinRate,
+        careerWins: p.careerWins,
+        careerLosses: p.careerLosses,
+        careerWinRate: p.careerWinRate,
+        yearRecords: p.yearRecords,
+        rank: p.rank,
+        danRank: p.danRank,
+        heldTitles: p.heldTitles,
+        totalTitles: p.totalTitles,
+        junisenClass: p.junisenClass,
+        ryuoClass: p.ryuoClass,
+        photoUrl: p.photoUrl,
+        shortBio: p.shortBio,
+        highlights: p.highlights,
+        leaveInfo: p.leaveInfo,
+        retirementDate: p.retirementDate,
+      }));
+      localStorage.setItem(STORAGE_KEYS.PLAYERS, JSON.stringify(slim));
     } catch {}
   }
 }
@@ -273,80 +261,36 @@ export function saveStoredLastSync(timeString: string): void {
   }
 }
 
-export function normalizeMatchStatus(m: Match): Match {
-  if (!m || !m.date) return m;
-  const todayStr = getTodayDateString();
-  if (m.date < todayStr && (m.status === 'live' || m.status === 'upcoming')) {
-    return { ...m, status: 'finished' as const };
-  }
-  return m;
-}
-
-export function deduplicateMatches(matches: Match[]): Match[] {
-  if (!Array.isArray(matches)) return [];
-  const map = new Map<string, Match>();
-  const pairMap = new Map<string, Match>();
-
-  for (const rawM of matches) {
-    if (!rawM || !rawM.id) continue;
-    const m = normalizeMatchStatus(rawM);
-
-    let pairKey = '';
-    if (m.date && m.player1Id && m.player2Id) {
-      const sortedPlayers = [m.player1Id, m.player2Id].sort().join('_');
-      pairKey = `${m.date}_${sortedPlayers}`;
-    }
-
-    const existingById = map.get(m.id);
-    const existingByPair = pairKey ? pairMap.get(pairKey) : undefined;
-
-    if (!existingById && !existingByPair) {
-      map.set(m.id, m);
-      if (pairKey) pairMap.set(pairKey, m);
-    } else {
-      const existing = existingById || existingByPair!;
-      const isBetter =
-        ((m.status === 'live' || m.status === 'finished') && existing.status === 'upcoming') ||
-        (m.kifuMoves && m.kifuMoves.length > (existing.kifuMoves?.length || 0));
-
-      if (isBetter) {
-        if (existingById && existingById.id !== m.id) map.delete(existingById.id);
-        map.set(m.id, m);
-        if (pairKey) pairMap.set(pairKey, m);
-      } else {
-        if (pairKey && !existingByPair) {
-          pairMap.set(pairKey, existing);
-        }
-      }
-    }
-  }
-  return Array.from(map.values());
-}
+let memoryMatches: Match[] | null = null;
 
 export function getStoredMatches(): Match[] | null {
+  if (memoryMatches) {
+    return memoryMatches;
+  }
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.MATCHES);
     if (!raw) return null;
     const parsed: Match[] = JSON.parse(raw);
-    const filtered = parsed.filter(
-      (m) =>
-        m &&
-        m.id &&
-        !m.id.startsWith('match-live-') &&
-        !m.id.startsWith('match-up-') &&
-        !m.id.startsWith('match-fin-')
-    );
-    return deduplicateMatches(filtered);
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (m) =>
+            m &&
+            m.id &&
+            !m.id.startsWith('match-live-') &&
+            !m.id.startsWith('match-up-') &&
+            !m.id.startsWith('match-fin-')
+        )
+      : null;
   } catch {
     return null;
   }
 }
 
 export function saveStoredMatches(data: Match[]): void {
+  memoryMatches = data;
   try {
     pruneOldStorage();
-    const clean = deduplicateMatches(data);
-    localStorage.setItem(STORAGE_KEYS.MATCHES, JSON.stringify(clean));
+    localStorage.setItem(STORAGE_KEYS.MATCHES, JSON.stringify(data));
   } catch (e) {
     console.warn('Failed to save matches:', e);
   }
@@ -468,31 +412,35 @@ export function getStoredFiscalResults(): Record<string, ShogiMonthlyResult[]> {
   const base = results2026Json as Record<string, ShogiMonthlyResult[]>;
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.RESULTS_2026);
-    const data: Record<string, ShogiMonthlyResult[]> = raw ? { ...base, ...JSON.parse(raw) } : base;
-    return enrichAllResultsWithSupplements(data);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      return parsed as Record<string, ShogiMonthlyResult[]>;
+    }
+    return base;
   } catch {
-    return enrichAllResultsWithSupplements(base);
+    return base;
   }
 }
 
 export function replaceStoredFiscalResults(data: Record<string, ShogiMonthlyResult[]>): void {
-  const enriched = enrichAllResultsWithSupplements(data || {});
-  memoryFiscalResults = enriched;
+  const exactData = data || {};
+  memoryFiscalResults = exactData;
   try {
     pruneOldStorage();
-    localStorage.setItem(STORAGE_KEYS.RESULTS_2026, JSON.stringify(enriched));
+    localStorage.setItem(STORAGE_KEYS.RESULTS_2026, JSON.stringify(exactData));
   } catch {
     // If 70 months of FY2021-2026 exceed 5MB localStorage, keep full dataset in memoryFiscalResults
     try {
       const recentOnly: Record<string, ShogiMonthlyResult[]> = {};
-      for (const k of Object.keys(enriched)) {
-        if (k >= '202504') recentOnly[k] = enriched[k];
+      for (const k of Object.keys(exactData)) {
+        if (k >= '202504') recentOnly[k] = exactData[k];
       }
       localStorage.setItem(STORAGE_KEYS.RESULTS_2026, JSON.stringify(recentOnly));
     } catch {}
   }
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('shogi_results_updated', { detail: enriched }));
+    window.dispatchEvent(new CustomEvent('shogi_results_updated', { detail: exactData }));
     window.dispatchEvent(new Event('shogi_fiscal_results_updated'));
   }
 }
@@ -503,15 +451,7 @@ export function saveStoredFiscalResults(data: Record<string, ShogiMonthlyResult[
 
   for (const key of Object.keys(data)) {
     if (data[key] && Array.isArray(data[key])) {
-      const existingList = merged[key] || [];
-      const map = new Map<string, ShogiMonthlyResult>();
-      for (const item of existingList) {
-        if (item && item.id) map.set(item.id, item);
-      }
-      for (const item of data[key]) {
-        if (item && item.id) map.set(item.id, item);
-      }
-      merged[key] = Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
+      merged[key] = data[key];
     }
   }
 

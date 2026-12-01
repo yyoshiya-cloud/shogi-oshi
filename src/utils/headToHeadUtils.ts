@@ -1,5 +1,5 @@
 import { Player, ShogiMonthlyResult } from '../types/shogi';
-import resultsData from '../data/results2026.json';
+import { getStoredFiscalResults } from './storage';
 
 export interface DirectHeadToHeadMatch {
   id: string;
@@ -40,10 +40,10 @@ export function getDirectHeadToHead(player1: Player, player2: Player): DirectHea
 
   const matchedList: DirectHeadToHeadMatch[] = [];
 
-  // Search across all monthly results stored in results2026.json
-  const allMonths = Object.values(resultsData as Record<string, ShogiMonthlyResult[]>);
-  for (const monthMatches of allMonths) {
-    if (!Array.isArray(monthMatches)) continue;
+  // Search across all monthly results from the integrated database (YYYYMM keys only)
+  const fiscalResults = getStoredFiscalResults();
+  for (const [monthKey, monthMatches] of Object.entries(fiscalResults)) {
+    if (!/^\d{6}$/.test(monthKey) || !Array.isArray(monthMatches)) continue;
     for (const m of monthMatches) {
       const senteNorm = normalizeName(m.sente);
       const goteNorm = normalizeName(m.gote);

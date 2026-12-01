@@ -4,10 +4,9 @@ import { Sparkles, Trophy, Heart, Calendar, Users, Bell, X, ExternalLink, Trendi
 
 interface AppInfoModalProps {
   onClose: () => void;
-  onOpenAdminDb?: () => void;
 }
 
-export const AppInfoModal: React.FC<AppInfoModalProps> = ({ onClose, onOpenAdminDb }) => {
+export const AppInfoModal: React.FC<AppInfoModalProps> = ({ onClose }) => {
   // Lock body scroll while modal is active
   useEffect(() => {
     const originalOverflow = document.body.style.overflow;
@@ -139,7 +138,7 @@ export const AppInfoModal: React.FC<AppInfoModalProps> = ({ onClose, onOpenAdmin
                   1. 推し棋士管理 & 統合データベース連携（Turso）
                 </strong>
                 <p className="text-zinc-400 leading-relaxed">
-                  本命・神推し・激推し・注目の4種バッジや推しカラー、応援メモを設定して端末内に保存。棋士プロフィール・公式対局予定・2021〜2026年度対局結果は統合データベース（Turso libSQL クラウド）から読み込み、データ更新はパスワード保護された管理画面（DB管理）から安全に行えます。
+                  本命・神推し・激推し・注目の4種バッジや推しカラー、応援メモを設定して端末内に保存。棋士プロフィール・公式対局予定・2021〜2026年度対局結果は統合データベース（Turso libSQL クラウド）からそのまま読み込んで表示します。
                 </p>
               </div>
             </div>
@@ -231,18 +230,7 @@ export const AppInfoModal: React.FC<AppInfoModalProps> = ({ onClose, onOpenAdmin
         </div>
 
         {/* Footer Actions */}
-        <div className="pt-2 space-y-2">
-          {onOpenAdminDb && (
-            <button
-              onClick={() => {
-                onClose();
-                onOpenAdminDb();
-              }}
-              className="w-full py-2.5 rounded-2xl bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-500/50 text-emerald-300 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-2"
-            >
-              <span>棋士・女流棋士DB 管理画面を開く（パスワード保護）</span>
-            </button>
-          )}
+        <div className="pt-2">
           <button
             onClick={onClose}
             className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs shadow-lg transition cursor-pointer"

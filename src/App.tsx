@@ -18,15 +18,12 @@ import {
   getStoredMatchLastSync,
   saveStoredMatchLastSync,
   triggerPushNotification,
-  deduplicateMatches,
-  getStoredFiscalResults,
   replaceStoredFiscalResults
 } from './utils/storage';
 import { AndroidFrame } from './components/AndroidFrame';
 import { isTodayOrResultNotification } from './utils/notificationFilter';
 import { getTodayDateString } from './utils/dateUtils';
-import { normalizeAndCleanPlayersList, registerDynamicNameHistory } from './utils/playerUtils';
-import { initializePlayerRecords, updateMatchStatsData } from './utils/yearRecordsGenerator';
+import { registerDynamicNameHistory } from './utils/playerUtils';
 import { clearPlayerMatchCache } from './services/shogiDbMatchEnrichment';
 import { OshiDashboard } from './components/OshiDashboard';
 import { CalendarScheduleView } from './components/CalendarScheduleView';
@@ -35,7 +32,6 @@ import { NotificationCenter } from './components/NotificationCenter';
 import { MatchDetailModal } from './components/MatchDetailModal';
 import { PlayerProfileModal } from './components/PlayerProfileModal';
 import { AppInfoModal } from './components/AppInfoModal';
-import { AdminDbModal } from './components/AdminDbModal';
 import {
   Heart,
   Calendar,
@@ -62,23 +58,12 @@ export default function App() {
     }
   }, [showNotificationModal]);
   const [playersList, setPlayersList] = useState<Player[]>(() => {
-    // 起動時に2025・2026両年度の対局結果データをインデックス化
-    updateMatchStatsData(getStoredFiscalResults());
-    const stored = getStoredPlayers();
-    return normalizeAndCleanPlayersList(stored, PLAYERS_DATA);
+    return getStoredPlayers();
   });
   const [matchesList, setMatchesList] = useState<Match[]>(() => {
     const stored = getStoredMatches();
     if (stored && stored.length > 0) {
-      const valid = stored.filter(
-        (m) =>
-          m &&
-          m.id &&
-          !m.id.startsWith('match-live-') &&
-          !m.id.startsWith('match-up-') &&
-          !m.id.startsWith('match-fin-')
-      );
-      if (valid.length > 0) return deduplicateMatches(valid);
+      return stored;
     }
     return MATCHES_DATA;
   });
@@ -90,7 +75,6 @@ export default function App() {
   const [calendarSubTab, setCalendarSubTab] = useState<'schedule' | 'results'>('schedule');
 
   const [showAppInfoModal, setShowAppInfoModal] = useState(false);
-  const [showAdminDbModal, setShowAdminDbModal] = useState(false);
 
   // Integrated DB read-only sync state (Turso Cloud or local libSQL)
   const [isSyncingAll, setIsSyncingAll] = useState(false);
@@ -119,24 +103,21 @@ export default function App() {
       }
 
       if (data.fiscalResults && typeof data.fiscalResults === 'object' && Object.keys(data.fiscalResults).length > 0) {
-        updateMatchStatsData(data.fiscalResults);
         replaceStoredFiscalResults(data.fiscalResults);
         clearPlayerMatchCache();
       }
 
       if (Array.isArray(data.matches)) {
-        const dedupedMatches = deduplicateMatches(data.matches);
-        setMatchesList(dedupedMatches);
-        saveStoredMatches(dedupedMatches);
+        setMatchesList(data.matches);
+        saveStoredMatches(data.matches);
       }
 
       if (Array.isArray(data.players) && data.players.length > 0) {
-        const initializedPlayers = data.players.map((p: Player) => initializePlayerRecords(p));
-        setPlayersList(initializedPlayers);
-        saveStoredPlayers(initializedPlayers);
+        setPlayersList(data.players);
+        saveStoredPlayers(data.players);
         setSelectedPlayer((cur) => {
           if (!cur) return null;
-          return initializedPlayers.find((p: Player) => p.id === cur.id) || cur;
+          return data.players.find((p: Player) => p.id === cur.id) || cur;
         });
 
         const now = new Date();
@@ -148,7 +129,7 @@ export default function App() {
 
         if (showToast) {
           const mCount = Array.isArray(data.matches) ? data.matches.length : 0;
-          setSyncToast(`${resolvedLabel}から最新データを読み込みました（棋士 ${initializedPlayers.length}名・対局予定 ${mCount}件）`);
+          setSyncToast(`${resolvedLabel}から最新データを読み込みました（棋士 ${data.players.length}名・対局予定 ${mCount}件）`);
           setTimeout(() => setSyncToast(null), 4000);
         }
         return { ok: true };
@@ -237,19 +218,9 @@ export default function App() {
 
   // Handler when monthly results are reloaded from Turso DB
   const handleResultsReloaded = (
-    updatedResults: Record<string, ShogiMonthlyResult[]>
+    _updatedResults: Record<string, ShogiMonthlyResult[]>
   ) => {
-    updateMatchStatsData(updatedResults);
     clearPlayerMatchCache();
-    setPlayersList((prev) => {
-      const updated = prev.map((p) => initializePlayerRecords(p));
-      saveStoredPlayers(updated);
-      return updated;
-    });
-    setSelectedPlayer((cur) => {
-      if (!cur) return null;
-      return initializePlayerRecords(cur);
-    });
   };
 
   // Follow/unfollow handlers (saved locally without Google account requirement)
@@ -413,7 +384,6 @@ export default function App() {
               setCalendarSubTab('results');
               setActiveTab('calendar');
             }}
-            onOpenAdminDb={() => setShowAdminDbModal(true)}
             onRemoveFollow={handleRemoveFollow}
             onToggleFollow={handleToggleFollow}
           />
@@ -446,7 +416,6 @@ export default function App() {
             isSyncingPlayers={isSyncingAll}
             lastSyncTime={lastSyncTime}
             onSyncPlayers={handleReloadFromDatabase}
-            onOpenAdminDb={() => setShowAdminDbModal(true)}
           />
         )}
 
@@ -542,10 +511,6 @@ export default function App() {
             setSelectedMatch(null);
             setSelectedPlayer(p);
           }}
-          onOpenAdminDb={() => {
-            setSelectedMatch(null);
-            setShowAdminDbModal(true);
-          }}
         />
       )}
 
@@ -570,47 +535,6 @@ export default function App() {
       {showAppInfoModal && (
         <AppInfoModal
           onClose={() => setShowAppInfoModal(false)}
-          onOpenAdminDb={() => setShowAdminDbModal(true)}
-        />
-      )}
-
-      {/* Password-Protected Integrated Shogi DB Management Portal */}
-      {showAdminDbModal && (
-        <AdminDbModal
-          followedList={followedList}
-          onClose={() => setShowAdminDbModal(false)}
-          onDatabaseUpdated={async (partial) => {
-            if (partial && (partial.players || partial.matches || partial.nameHistory || partial.monthArchivePatch)) {
-              if (partial.nameHistory) {
-                registerDynamicNameHistory(partial.nameHistory);
-              }
-              if (partial.players && partial.players.length > 0) {
-                const initializedPlayers = partial.players.map((p) => initializePlayerRecords(p));
-                setPlayersList(initializedPlayers);
-                saveStoredPlayers(initializedPlayers);
-                setSelectedPlayer((cur) => {
-                  if (!cur) return null;
-                  return initializedPlayers.find((p) => p.id === cur.id) || cur;
-                });
-              }
-              if (partial.matches) {
-                const dedupedMatches = deduplicateMatches(partial.matches);
-                setMatchesList(dedupedMatches);
-                saveStoredMatches(dedupedMatches);
-              }
-              if (partial.monthArchivePatch) {
-                const { month, results } = partial.monthArchivePatch;
-                const mergedFiscal = {
-                  ...getStoredFiscalResults(),
-                  [month]: results,
-                };
-                replaceStoredFiscalResults(mergedFiscal);
-                handleResultsReloaded(mergedFiscal);
-              }
-              return;
-            }
-            await hydrateFromDatabase(true);
-          }}
         />
       )}
 
