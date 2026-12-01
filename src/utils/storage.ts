@@ -405,6 +405,10 @@ export async function triggerPushNotification(
 
 let memoryFiscalResults: Record<string, ShogiMonthlyResult[]> | null = null;
 
+export function hasMemoryFiscalResults(): boolean {
+  return memoryFiscalResults !== null && Object.keys(memoryFiscalResults).length > 0;
+}
+
 export function getStoredFiscalResults(): Record<string, ShogiMonthlyResult[]> {
   if (memoryFiscalResults) {
     return memoryFiscalResults;
@@ -423,22 +427,28 @@ export function getStoredFiscalResults(): Record<string, ShogiMonthlyResult[]> {
   }
 }
 
+function persistFiscalResultsSafely(data: Record<string, ShogiMonthlyResult[]>): void {
+  try {
+    pruneOldStorage();
+    const serialized = JSON.stringify(data);
+    // Browser localStorage quota is typically ~5MB total across all keys.
+    // Never leave an old stale RESULTS_2026 entry behind if the current DB dataset cannot fit.
+    if (serialized.length > 2_500_000) {
+      localStorage.removeItem(STORAGE_KEYS.RESULTS_2026);
+      return;
+    }
+    localStorage.setItem(STORAGE_KEYS.RESULTS_2026, serialized);
+  } catch {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.RESULTS_2026);
+    } catch {}
+  }
+}
+
 export function replaceStoredFiscalResults(data: Record<string, ShogiMonthlyResult[]>): void {
   const exactData = data || {};
   memoryFiscalResults = exactData;
-  try {
-    pruneOldStorage();
-    localStorage.setItem(STORAGE_KEYS.RESULTS_2026, JSON.stringify(exactData));
-  } catch {
-    // If 70 months of FY2021-2026 exceed 5MB localStorage, keep full dataset in memoryFiscalResults
-    try {
-      const recentOnly: Record<string, ShogiMonthlyResult[]> = {};
-      for (const k of Object.keys(exactData)) {
-        if (k >= '202504') recentOnly[k] = exactData[k];
-      }
-      localStorage.setItem(STORAGE_KEYS.RESULTS_2026, JSON.stringify(recentOnly));
-    } catch {}
-  }
+  persistFiscalResultsSafely(exactData);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('shogi_results_updated', { detail: exactData }));
     window.dispatchEvent(new Event('shogi_fiscal_results_updated'));
@@ -456,20 +466,8 @@ export function saveStoredFiscalResults(data: Record<string, ShogiMonthlyResult[
   }
 
   memoryFiscalResults = merged;
-
-  try {
-    pruneOldStorage();
-    if (Object.keys(merged).length > 0) {
-      localStorage.setItem(STORAGE_KEYS.RESULTS_2026, JSON.stringify(merged));
-    }
-  } catch {
-    try {
-      const recentOnly: Record<string, ShogiMonthlyResult[]> = {};
-      for (const k of Object.keys(merged)) {
-        if (k >= '202504') recentOnly[k] = merged[k];
-      }
-      localStorage.setItem(STORAGE_KEYS.RESULTS_2026, JSON.stringify(recentOnly));
-    } catch {}
+  if (Object.keys(merged).length > 0) {
+    persistFiscalResultsSafely(merged);
   }
 
   if (typeof window !== 'undefined') {

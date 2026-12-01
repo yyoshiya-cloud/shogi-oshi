@@ -29,6 +29,7 @@ import { getTodayInfo } from '../utils/dateUtils';
 interface MonthlyResultsViewProps {
   players: Player[];
   followedList: FollowedPlayerConfig[];
+  isSyncingDb?: boolean;
   onSelectPlayer: (player: Player) => void;
   onSelectMatch?: (match: Match) => void;
   onUpdateResults?: (updated: Record<string, ShogiMonthlyResult[]>, targetMonths?: string[]) => void;
@@ -129,6 +130,7 @@ export function getFiscalYearMonths(year: number) {
 export const MonthlyResultsView: React.FC<MonthlyResultsViewProps> = ({
   players,
   followedList,
+  isSyncingDb = false,
   onSelectPlayer,
   onSelectMatch,
   onUpdateResults,
@@ -167,6 +169,7 @@ export const MonthlyResultsView: React.FC<MonthlyResultsViewProps> = ({
         setMonthlyData(latest);
       }
     };
+    handleFiscalUpdate();
     window.addEventListener('shogi_fiscal_results_updated', handleFiscalUpdate);
     window.addEventListener('shogi_results_updated', handleFiscalUpdate);
     return () => {
@@ -604,12 +607,12 @@ export const MonthlyResultsView: React.FC<MonthlyResultsViewProps> = ({
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
             <button
               onClick={handleRefreshMonth}
-              disabled={isRefreshing}
+              disabled={isRefreshing || isSyncingDb}
               className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300 hover:text-amber-200 bg-amber-500/20 hover:bg-amber-500/30 px-3 py-1.5 rounded-lg border border-amber-500/40 transition cursor-pointer shadow-sm active:scale-95 disabled:opacity-50"
               title="統合データベースから最新対局結果を再読み込みします"
             >
-              <RefreshCw size={14} className={`text-amber-400 shrink-0 ${isRefreshing ? 'animate-spin' : ''}`} />
-              <span>{isRefreshing ? 'DB読込中...' : 'DBから再読込'}</span>
+              <RefreshCw size={14} className={`text-amber-400 shrink-0 ${isRefreshing || isSyncingDb ? 'animate-spin' : ''}`} />
+              <span>{isRefreshing || isSyncingDb ? 'DB読込中...' : 'DBから再読込'}</span>
             </button>
             <a
               href={`https://www.shogi.or.jp/game/?month=${selectedMonth}`}
@@ -623,6 +626,13 @@ export const MonthlyResultsView: React.FC<MonthlyResultsViewProps> = ({
             </a>
           </div>
         </div>
+
+        {isSyncingDb && !refreshMessage && (
+          <div className="mt-3 text-xs bg-amber-500/10 border border-amber-500/30 text-amber-300 px-3 py-1.5 rounded-lg flex items-center gap-2">
+            <RefreshCw size={14} className="animate-spin" />
+            <span>統合DBから最新の対局結果を読み込み中です...</span>
+          </div>
+        )}
 
         {refreshMessage && (
           <div className="mt-3 text-xs bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 px-3 py-1.5 rounded-lg flex items-center gap-2">

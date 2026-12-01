@@ -181,7 +181,10 @@ export default function App() {
     }
 
     // Read-only hydration from Turso database
-    hydrateFromDatabase(false);
+    setIsSyncingAll(true);
+    hydrateFromDatabase(false).finally(() => {
+      setIsSyncingAll(false);
+    });
   }, []);
 
   const refreshNotifications = () => {

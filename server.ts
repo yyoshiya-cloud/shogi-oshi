@@ -5,6 +5,7 @@ import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import http from 'http';
+import zlib from 'zlib';
 import {
   initDatabase,
   closeDatabase,
@@ -66,6 +67,27 @@ async function startServer() {
   // PUBLIC READ-ONLY DATABASE ENDPOINTS (将棋推し活アプリ 表画面データ取得元)
   // =========================================================================
 
+  const sendJsonMaybeGzip = (req: express.Request, res: express.Response, payload: unknown) => {
+    const jsonStr = JSON.stringify(payload);
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    if (jsonStr.length > 65536 && acceptEncoding.includes('gzip')) {
+      zlib.gzip(Buffer.from(jsonStr, 'utf-8'), (err, compressed) => {
+        if (err || !compressed) {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.send(jsonStr);
+          return;
+        }
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.send(compressed);
+      });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.send(jsonStr);
+  };
+
   app.get('/api/db/bootstrap', async (req, res) => {
     try {
       const bundle = await getBootstrapBundle();
@@ -73,7 +95,7 @@ async function startServer() {
         dbReady = true;
         dbInitError = null;
       }
-      res.json({
+      sendJsonMaybeGzip(req, res, {
         success: true,
         players: bundle.players,
         matches: bundle.matches,
@@ -116,7 +138,7 @@ async function startServer() {
       if (month) {
         return res.json({ success: true, month, results: data[month] || [] });
       }
-      res.json({ success: true, data });
+      sendJsonMaybeGzip(req, res, { success: true, data });
     } catch (error: any) {
       res.status(500).json({ success: false, error: error?.message || 'Failed to query match archives' });
     }

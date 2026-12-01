@@ -411,6 +411,7 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
         <MonthlyResultsView
           players={players}
           followedList={followedList}
+          isSyncingDb={isSyncingMatches}
           onSelectPlayer={onSelectPlayer || (() => {})}
           onSelectMatch={onSelectMatch}
           onUpdateResults={onUpdateResults}
