@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { ShogiMonthlyResult, Player, FollowedPlayerConfig, Match } from '../types/shogi';
 import {
   getStoredFiscalResults,
+  hasMemoryFiscalResults,
   replaceStoredFiscalResults,
 } from '../utils/storage';
 import { clearPlayerMatchCache } from '../services/shogiDbMatchEnrichment';
@@ -158,15 +159,20 @@ export const MonthlyResultsView: React.FC<MonthlyResultsViewProps> = ({
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc'); // Newest date first by default
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [monthlyData, setMonthlyData] = useState<Record<string, ShogiMonthlyResult[]>>(() => {
-    return getStoredFiscalResults() || (results2026Json as Record<string, ShogiMonthlyResult[]>);
+    if (hasMemoryFiscalResults()) {
+      return getStoredFiscalResults();
+    }
+    return isSyncingDb ? {} : getStoredFiscalResults();
   });
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const handleFiscalUpdate = () => {
-      const latest = getStoredFiscalResults();
-      if (latest) {
-        setMonthlyData(latest);
+      if (hasMemoryFiscalResults() || !isSyncingDb) {
+        const latest = getStoredFiscalResults();
+        if (latest) {
+          setMonthlyData(latest);
+        }
       }
     };
     handleFiscalUpdate();
@@ -176,7 +182,7 @@ export const MonthlyResultsView: React.FC<MonthlyResultsViewProps> = ({
       window.removeEventListener('shogi_fiscal_results_updated', handleFiscalUpdate);
       window.removeEventListener('shogi_results_updated', handleFiscalUpdate);
     };
-  }, []);
+  }, [isSyncingDb]);
 
   const [monthSortDir, setMonthSortDir] = useState<'desc' | 'asc'>('desc');
   const [hideEmptyMonths, setHideEmptyMonths] = useState<boolean>(true); // デフォルトで対局のない月を除外
@@ -373,7 +379,7 @@ export const MonthlyResultsView: React.FC<MonthlyResultsViewProps> = ({
     setSelectedDate(null);
 
     try {
-      const res = await fetch('/api/db/results');
+      const res = await fetch('/api/db/results', { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
 

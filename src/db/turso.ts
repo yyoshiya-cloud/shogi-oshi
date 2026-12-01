@@ -1902,13 +1902,265 @@ export async function recordPlayerNameChange(params: {
   return { player: updatedPlayer, history: historyItem };
 }
 
+function normalizeCompactNameForKey(name?: string): string {
+  return String(name || '')
+    .replace(/[\s\u3000※＊\*]/g, '')
+    .trim();
+}
+
+function makeArchivePairKey(date?: string, p1?: string, p2?: string): string {
+  const pair = [normalizeCompactNameForKey(p1), normalizeCompactNameForKey(p2)].sort();
+  return `${String(date || '').trim()}|${pair[0]}|${pair[1]}`;
+}
+
+function inferMatchCategoryFromArchiveItem(item: Partial<ShogiMonthlyResult> & { division?: string }): Match['category'] {
+  const t = String(item.tournament || '');
+  const isWomen = Boolean(
+    item.isWomen ||
+    item.division === 'female' ||
+    t.includes('女流') ||
+    t.includes('白玲') ||
+    t.includes('清麗') ||
+    t.includes('女王') ||
+    t.includes('倉敷藤花')
+  );
+  if (isWomen) {
+    if (/白玲|清麗|マイナビ女子|女流王座|女流名人|女流王位|女流王将|倉敷藤花/.test(t)) {
+      return '女流タイトル戦';
+    }
+    return '女流棋戦';
+  }
+  if (t.includes('順位戦')) return '順位戦';
+  if (/竜王|名人|王位|王座|棋王|王将|棋聖|叡王/.test(t)) return 'タイトル戦';
+  return '一般棋戦';
+}
+
+function mergeWeeklyResultsIntoArchives(
+  rawArchives: Record<string, ShogiMonthlyResult[]>
+): {
+  fiscalResults: Record<string, ShogiMonthlyResult[]>;
+  weeklySchedule: Array<ShogiMonthlyResult & Record<string, any>>;
+  weeklyResults: Array<ShogiMonthlyResult & Record<string, any>>;
+} {
+  const weeklySchedule = Array.isArray(rawArchives['weekly_schedule'])
+    ? (rawArchives['weekly_schedule'] as Array<ShogiMonthlyResult & Record<string, any>>)
+    : [];
+  const weeklyResults = Array.isArray(rawArchives['weekly_results'])
+    ? (rawArchives['weekly_results'] as Array<ShogiMonthlyResult & Record<string, any>>)
+    : [];
+
+  const fiscalResults: Record<string, ShogiMonthlyResult[]> = {};
+  for (const [k, list] of Object.entries(rawArchives)) {
+    if (/^\d{6}$/.test(k) && Array.isArray(list)) {
+      fiscalResults[k] = [...list];
+    }
+  }
+
+  // Merge missing items from match_archives['weekly_results'] into corresponding YYYYMM archive (read-only)
+  if (weeklyResults.length > 0) {
+    const existingCountsByMonth = new Map<string, Map<string, number>>();
+    const wrSeenCountsByMonth = new Map<string, Map<string, number>>();
+
+    for (const wr of weeklyResults) {
+      const dateStr = String(wr.date || '').trim();
+      const monthKey = dateStr.replace(/[^0-9]/g, '').slice(0, 6);
+      if (!/^\d{6}$/.test(monthKey)) continue;
+
+      if (!fiscalResults[monthKey]) {
+        fiscalResults[monthKey] = [];
+      }
+
+      let monthExistingCounts = existingCountsByMonth.get(monthKey);
+      if (!monthExistingCounts) {
+        monthExistingCounts = new Map<string, number>();
+        for (const item of fiscalResults[monthKey]) {
+          const pk = makeArchivePairKey(item.date, item.sente, item.gote);
+          monthExistingCounts.set(pk, (monthExistingCounts.get(pk) || 0) + 1);
+        }
+        existingCountsByMonth.set(monthKey, monthExistingCounts);
+      }
+
+      let wrCounts = wrSeenCountsByMonth.get(monthKey);
+      if (!wrCounts) {
+        wrCounts = new Map<string, number>();
+        wrSeenCountsByMonth.set(monthKey, wrCounts);
+      }
+
+      const pk = makeArchivePairKey(dateStr, wr.sente || wr.senteName, wr.gote || wr.goteName);
+      const seenInWr = (wrCounts.get(pk) || 0) + 1;
+      wrCounts.set(pk, seenInWr);
+
+      const existingCount = monthExistingCounts.get(pk) || 0;
+      if (seenInWr > existingCount) {
+        const normalizedItem: ShogiMonthlyResult = {
+          ...wr,
+          id: String(wr.id || `wr-${dateStr}-${fiscalResults[monthKey].length}`),
+          date: dateStr,
+          month: monthKey,
+          sente: String(wr.sente || wr.senteName || ''),
+          gote: String(wr.gote || wr.goteName || ''),
+          sentePlayerId: wr.sentePlayerId || wr.senteId || undefined,
+          gotePlayerId: wr.gotePlayerId || wr.goteId || undefined,
+          note: String(wr.note ?? wr.notes ?? ''),
+          isWomen: Boolean(wr.isWomen || wr.division === 'female'),
+          category: wr.category || inferMatchCategoryFromArchiveItem(wr),
+        };
+        fiscalResults[monthKey].push(normalizedItem);
+      }
+    }
+  }
+
+  return { fiscalResults, weeklySchedule, weeklyResults };
+}
+
+function buildEffectiveScheduleMatches(
+  rawMatches: Match[],
+  weeklySchedule: Array<ShogiMonthlyResult & Record<string, any>>,
+  weeklyResults: Array<ShogiMonthlyResult & Record<string, any>>
+): Match[] {
+  if (weeklySchedule.length === 0 && weeklyResults.length === 0) {
+    return rawMatches;
+  }
+
+  // Index existing matches rows by (date, sorted players) to preserve any rich metadata (venue, time, broadcast, kifuUrl)
+  const rawByPairKey = new Map<string, Match>();
+  for (const m of rawMatches) {
+    if (!m.date) continue;
+    const p1 = m.player1Id || m.sentePlayerId || '';
+    const p2 = m.player2Id || m.gotePlayerId || '';
+    const k = `${m.date}|${[p1, p2].sort().join('|')}`;
+    if (!rawByPairKey.has(k)) rawByPairKey.set(k, m);
+  }
+
+  const effective: Match[] = [];
+  const seenScheduleKeys = new Set<string>();
+  const wsDates = new Set<string>();
+
+  for (const ws of weeklySchedule) {
+    const dateStr = String(ws.date || '').trim();
+    if (!dateStr) continue;
+    wsDates.add(dateStr);
+
+    const senteName = String(ws.sente || ws.senteName || '').trim();
+    const goteName = String(ws.gote || ws.goteName || '').trim();
+    const tournament = String(ws.tournament || '').trim();
+    // Collapse identical placeholder duplicates (e.g. multiple "勝者 vs 勝者" on the same day & tournament)
+    const dedupKey = `${dateStr}|${tournament}|${normalizeCompactNameForKey(senteName)}|${normalizeCompactNameForKey(goteName)}`;
+    if (seenScheduleKeys.has(dedupKey)) continue;
+    seenScheduleKeys.add(dedupKey);
+
+    const p1Id = String(ws.sentePlayerId || ws.senteId || '');
+    const p2Id = String(ws.gotePlayerId || ws.goteId || '');
+    const pairKey = `${dateStr}|${[p1Id, p2Id].sort().join('|')}`;
+    const existing = rawByPairKey.get(pairKey);
+
+    const scheduledTime =
+      typeof ws.scheduledAt === 'string' && ws.scheduledAt.includes('T')
+        ? ws.scheduledAt.slice(11, 16)
+        : '';
+    const statusRaw = String(ws.status || 'scheduled').toLowerCase();
+    const mappedStatus: Match['status'] =
+      statusRaw === 'live' ? 'live' : statusRaw === 'completed' || statusRaw === 'finished' ? 'finished' : 'upcoming';
+
+    const resolvedP1Id = String(ws.sentePlayerId || ws.senteId || existing?.player1Id || senteName || '');
+    const resolvedP2Id = String(ws.gotePlayerId || ws.goteId || existing?.player2Id || goteName || '');
+
+    effective.push({
+      id: String(ws.id),
+      date: dateStr,
+      time: existing?.time || scheduledTime || '10:00',
+      tournament,
+      category: existing?.category || ws.category || inferMatchCategoryFromArchiveItem(ws),
+      round: existing?.round || String(ws.note ?? ws.notes ?? ''),
+      player1Id: resolvedP1Id,
+      player2Id: resolvedP2Id,
+      sentePlayerId: resolvedP1Id,
+      gotePlayerId: resolvedP2Id,
+      status: mappedStatus,
+      venue: existing?.venue || String(ws.venue || '将棋会館'),
+      timeControl: existing?.timeControl || '公式持ち時間',
+      broadcast: existing?.broadcast && existing.broadcast.length > 0 ? existing.broadcast : [],
+      ...(existing?.youtubeUrl ? { youtubeUrl: existing.youtubeUrl } : {}),
+      kifuUrl:
+        existing?.kifuUrl ||
+        (senteName && goteName && !senteName.includes('勝者')
+          ? `https://shogidb2.com/search?q=${encodeURIComponent(`${senteName} ${goteName}`)}`
+          : ''),
+      kifuMoves: existing?.kifuMoves || [],
+      highlights:
+        existing?.highlights ||
+        (senteName && goteName ? `${senteName} 対 ${goteName}（${tournament}）` : tournament),
+    });
+  }
+
+  // Include recent completed results from weekly_results (for dates before weekly_schedule)
+  const seenResultKeys = new Set<string>();
+  for (const wr of weeklyResults) {
+    const dateStr = String(wr.date || '').trim();
+    if (!dateStr || wsDates.has(dateStr)) continue;
+    const senteName = String(wr.sente || wr.senteName || '').trim();
+    const goteName = String(wr.gote || wr.goteName || '').trim();
+    const tournament = String(wr.tournament || '').trim();
+    const pk = `${dateStr}|${tournament}|${[normalizeCompactNameForKey(senteName), normalizeCompactNameForKey(goteName)].sort().join('|')}`;
+    if (seenResultKeys.has(pk)) continue;
+    seenResultKeys.add(pk);
+
+    const p1Id = String(wr.sentePlayerId || wr.senteId || senteName || '');
+    const p2Id = String(wr.gotePlayerId || wr.goteId || goteName || '');
+    effective.push({
+      id: String(wr.id),
+      date: dateStr,
+      time: typeof wr.scheduledAt === 'string' && wr.scheduledAt.includes('T') ? wr.scheduledAt.slice(11, 16) : '10:00',
+      tournament,
+      category: wr.category || inferMatchCategoryFromArchiveItem(wr),
+      round: String(wr.note ?? wr.notes ?? ''),
+      player1Id: p1Id,
+      player2Id: p2Id,
+      sentePlayerId: p1Id,
+      gotePlayerId: p2Id,
+      status: 'finished',
+      ...(wr.winnerId ? { winnerId: String(wr.winnerId) } : {}),
+      venue: String(wr.venue || '将棋会館'),
+      timeControl: '公式持ち時間',
+      broadcast: [],
+      kifuUrl: senteName && goteName ? `https://shogidb2.com/search?q=${encodeURIComponent(`${senteName} ${goteName}`)}` : '',
+      kifuMoves: [],
+      highlights: wr.winner
+        ? `${senteName} 対 ${goteName}（${tournament}）。勝者: ${wr.winner}`
+        : `${senteName} 対 ${goteName}（${tournament}）`,
+    });
+  }
+
+  // Keep any matches table rows whose dates are outside weekly_schedule & weekly_results
+  const coveredDates = new Set<string>([...wsDates, ...weeklyResults.map((w) => String(w.date || '').trim()).filter(Boolean)]);
+  for (const m of rawMatches) {
+    if (m.date && coveredDates.has(m.date)) continue;
+    effective.push(m);
+  }
+
+  return effective;
+}
+
 export async function getAllMatches(): Promise<Match[]> {
   try {
     return await withTursoReadRetry(async () => {
       await ensureTursoInitialized();
       const client = getTursoClient();
-      const res = await client.execute(`SELECT data_json FROM matches ORDER BY date DESC, time ASC`);
-      return res.rows.map((r) => parseJsonSafe<Match>(r.data_json, {} as Match)).filter((m) => Boolean(m && m.id));
+      const [res, weeklyRes] = await client.batch(
+        [
+          `SELECT data_json FROM matches ORDER BY date DESC, time ASC`,
+          `SELECT month, results_json FROM match_archives WHERE month IN ('weekly_schedule', 'weekly_results')`,
+        ],
+        'read'
+      );
+      const rawMatches = res.rows.map((r) => parseJsonSafe<Match>(r.data_json, {} as Match)).filter((m) => Boolean(m && m.id));
+      const weeklyMap: Record<string, ShogiMonthlyResult[]> = {};
+      for (const r of weeklyRes.rows) {
+        weeklyMap[String(r.month)] = parseJsonSafe<ShogiMonthlyResult[]>(r.results_json, []);
+      }
+      const weeklySchedule = Array.isArray(weeklyMap['weekly_schedule']) ? weeklyMap['weekly_schedule'] : [];
+      const weeklyResults = Array.isArray(weeklyMap['weekly_results']) ? weeklyMap['weekly_results'] : [];
+      return buildEffectiveScheduleMatches(rawMatches, weeklySchedule, weeklyResults);
     }, 'getAllMatches');
   } catch (err) {
     if (isTransientNetworkError(err)) {
@@ -2032,25 +2284,38 @@ export async function getAllMatchArchives(
 
       let res;
       if (month) {
+        const cleanM = month.trim();
         res = await client.execute({
-          sql: `SELECT month, results_json FROM match_archives WHERE month = ?`,
-          args: [month.trim()],
+          sql: `SELECT month, results_json FROM match_archives WHERE month IN (?, 'weekly_results')`,
+          args: [cleanM],
         });
       } else if (fiscalYear && !isNaN(fiscalYear)) {
         res = await client.execute({
-          sql: `SELECT month, results_json FROM match_archives WHERE fiscal_year = ? ORDER BY month ASC`,
+          sql: `SELECT month, results_json FROM match_archives WHERE fiscal_year = ? OR month = 'weekly_results' ORDER BY month ASC`,
           args: [fiscalYear],
         });
       } else {
         res = await client.execute(`SELECT month, results_json FROM match_archives ORDER BY month ASC`);
       }
 
-      const out: Record<string, ShogiMonthlyResult[]> = {};
+      const rawOut: Record<string, ShogiMonthlyResult[]> = {};
       for (const r of res.rows) {
         const list = parseJsonSafe<ShogiMonthlyResult[]>(r.results_json, []);
-        out[String(r.month)] = list;
+        rawOut[String(r.month)] = list;
       }
-      return out;
+      const { fiscalResults } = mergeWeeklyResultsIntoArchives(rawOut);
+      if (month) {
+        const cleanM = month.trim();
+        return fiscalResults[cleanM] ? { [cleanM]: fiscalResults[cleanM] } : {};
+      }
+      if (fiscalYear && !isNaN(fiscalYear)) {
+        const filtered: Record<string, ShogiMonthlyResult[]> = {};
+        for (const [m, list] of Object.entries(fiscalResults)) {
+          if (getFiscalYearFromMonth(m) === fiscalYear) filtered[m] = list;
+        }
+        return filtered;
+      }
+      return fiscalResults;
     }, 'getAllMatchArchives');
   } catch (err) {
     if (isTransientNetworkError(err)) {
@@ -2347,7 +2612,7 @@ export async function getBootstrapBundle(): Promise<BootstrapBundle> {
       }));
 
       const players = hydratePlayersFromRows(playersRes.rows as any[], nameHistory);
-      const matches = matchesRes.rows
+      const rawMatches = matchesRes.rows
         .map((r) => parseJsonSafe<Match>(r.data_json, {} as Match))
         .filter((m) => Boolean(m && m.id));
 
@@ -2360,9 +2625,8 @@ export async function getBootstrapBundle(): Promise<BootstrapBundle> {
         createdAt: String(r.created_at || ''),
       }));
 
-      const fiscalResults: Record<string, ShogiMonthlyResult[]> = {};
-      const archiveSummariesDesc: MatchArchiveSummary[] = [];
-      let totalResults = 0;
+      const rawArchives: Record<string, ShogiMonthlyResult[]> = {};
+      const archiveMeta = new Map<string, { source: string; updatedAt: string }>();
       let totalBytes = 0;
 
       for (const r of playersRes.rows) {
@@ -2375,17 +2639,30 @@ export async function getBootstrapBundle(): Promise<BootstrapBundle> {
       for (const r of archivesRes.rows) {
         const month = String(r.month);
         const list = parseJsonSafe<ShogiMonthlyResult[]>(r.results_json, []);
-        fiscalResults[month] = list;
+        rawArchives[month] = list;
         if (typeof r.results_json === 'string') totalBytes += r.results_json.length;
+        archiveMeta.set(month, {
+          source: r.source ? String(r.source) : 'turso-libsql',
+          updatedAt: String(r.updated_at || ''),
+        });
+      }
+
+      const { fiscalResults, weeklySchedule, weeklyResults } = mergeWeeklyResultsIntoArchives(rawArchives);
+      const matches = buildEffectiveScheduleMatches(rawMatches, weeklySchedule, weeklyResults);
+
+      const archiveSummariesDesc: MatchArchiveSummary[] = [];
+      let totalResults = 0;
+      for (const [month, list] of Object.entries(fiscalResults)) {
         const count = list.length;
-        const fy = Number(r.fiscal_year ?? getFiscalYearFromMonth(month));
+        const fy = getFiscalYearFromMonth(month);
+        const meta = archiveMeta.get(month);
         totalResults += count;
         archiveSummariesDesc.push({
           month,
           fiscalYear: fy,
           count,
-          source: r.source ? String(r.source) : 'turso-libsql',
-          updatedAt: String(r.updated_at || ''),
+          source: meta?.source || 'turso-libsql',
+          updatedAt: meta?.updatedAt || '',
         });
       }
       archiveSummariesDesc.sort((a, b) => b.month.localeCompare(a.month));

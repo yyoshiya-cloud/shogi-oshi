@@ -11,10 +11,10 @@ const STORAGE_KEYS = {
   SETTINGS: 'shogi_oshi_settings_v2',
   PLAYERS: 'shogi_oshi_all_players_v16',
   LAST_SYNC: 'shogi_oshi_players_last_sync_v16',
-  MATCHES: 'shogi_oshi_all_matches_v1',
-  MATCH_LAST_SYNC: 'shogi_oshi_matches_last_sync_v1',
-  RESULTS_2026: 'shogi_oshi_results_2026_v4',
-  RESULTS_LAST_SYNC: 'shogi_oshi_results_last_sync_v1',
+  MATCHES: 'shogi_oshi_all_matches_v2',
+  MATCH_LAST_SYNC: 'shogi_oshi_matches_last_sync_v2',
+  RESULTS_2026: 'shogi_oshi_results_2026_v5',
+  RESULTS_LAST_SYNC: 'shogi_oshi_results_last_sync_v2',
 };
 
 /**
@@ -34,7 +34,16 @@ function pruneOldStorage(): void {
       if (k.startsWith('shogi_oshi_players_last_sync_') && k !== STORAGE_KEYS.LAST_SYNC) {
         keysToRemove.push(k);
       }
+      if (k.startsWith('shogi_oshi_all_matches_') && k !== STORAGE_KEYS.MATCHES) {
+        keysToRemove.push(k);
+      }
+      if (k.startsWith('shogi_oshi_matches_last_sync_') && k !== STORAGE_KEYS.MATCH_LAST_SYNC) {
+        keysToRemove.push(k);
+      }
       if (k.startsWith('shogi_oshi_results_2026_') && k !== STORAGE_KEYS.RESULTS_2026) {
+        keysToRemove.push(k);
+      }
+      if (k.startsWith('shogi_oshi_results_last_sync_') && k !== STORAGE_KEYS.RESULTS_LAST_SYNC) {
         keysToRemove.push(k);
       }
       if (k.startsWith('shogi_oshi_notifications_') && k !== STORAGE_KEYS.NOTIFICATIONS) {
