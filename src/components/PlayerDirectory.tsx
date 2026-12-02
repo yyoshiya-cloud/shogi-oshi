@@ -319,13 +319,9 @@ const PlayerCardItem = memo(({ player, isFollowed, followConfig, mode = 'directo
           <div>
             <span className="text-[9px] text-zinc-500 block">今年度成績</span>
             <span className="font-bold text-emerald-400 font-serif-jp">
-              {onLeave ? (
-                <span className="text-amber-400 text-[11px] font-bold">休場</span>
-              ) : player.currentYearWins > 0 || player.currentYearLosses > 0 ? (
-                `${(player.currentYearWinRate * 100).toFixed(0)}%`
-              ) : (
-                '0%'
-              )}
+              {player.currentYearWins > 0 || player.currentYearLosses > 0
+                ? `${(player.currentYearWinRate * 100).toFixed(0)}%`
+                : '0%'}
             </span>
           </div>
         </div>

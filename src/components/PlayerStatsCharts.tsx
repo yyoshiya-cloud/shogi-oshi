@@ -395,31 +395,28 @@ export const PlayerStatsCharts: React.FC<PlayerStatsChartsProps> = ({ player, on
 
         <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-4 flex flex-col justify-between shadow-md">
           <div className="flex items-center justify-between text-zinc-400 text-xs">
-            <span>今年度成績</span>
-            <TrendingUp size={16} className={onLeave ? 'text-amber-400' : 'text-emerald-400'} />
+            <span className="flex items-center gap-1.5">
+              <span>今年度成績</span>
+              {onLeave && (
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                  休場中
+                </span>
+              )}
+            </span>
+            <TrendingUp size={16} className="text-emerald-400" />
           </div>
           <div className="mt-3">
-            {onLeave ? (
-              <span className="text-2xl sm:text-3xl font-black text-amber-400 font-serif-jp flex items-center gap-1.5">
-                休場中
-              </span>
-            ) : (
-              <>
-                <span className="text-2xl sm:text-3xl font-black text-emerald-400 font-serif-jp">
-                  {player.currentYearWins || 0}
-                </span>
-                <span className="text-xs text-zinc-400 ml-0.5">勝 </span>
-                <span className="text-xl sm:text-2xl font-bold text-zinc-300 font-serif-jp ml-1">
-                  {player.currentYearLosses || 0}
-                </span>
-                <span className="text-xs text-zinc-400 ml-0.5">敗</span>
-              </>
-            )}
+            <span className="text-2xl sm:text-3xl font-black text-emerald-400 font-serif-jp">
+              {player.currentYearWins || 0}
+            </span>
+            <span className="text-xs text-zinc-400 ml-0.5">勝 </span>
+            <span className="text-xl sm:text-2xl font-bold text-zinc-300 font-serif-jp ml-1">
+              {player.currentYearLosses || 0}
+            </span>
+            <span className="text-xs text-zinc-400 ml-0.5">敗</span>
           </div>
-          <div className={`text-xs font-bold mt-2 font-mono ${onLeave ? 'text-amber-400/90' : 'text-emerald-400'}`}>
-            {onLeave
-              ? '公式戦休場届提出中'
-              : `勝率 ${formatWinRate(player.currentYearWinRate)}`}
+          <div className="text-xs font-bold mt-2 font-mono text-emerald-400">
+            勝率 {formatWinRate(player.currentYearWinRate)}
           </div>
         </div>
       </div>
@@ -517,7 +514,7 @@ export const PlayerStatsCharts: React.FC<PlayerStatsChartsProps> = ({ player, on
                         )}
                         {isPreDebut ? (
                           <span className="text-zinc-400 font-medium">プロ入り前（公式戦未出場）</span>
-                        ) : isLeave ? (
+                        ) : isLeave && isZeroGames ? (
                           <span className="text-amber-400 font-medium">公式戦休場（1年間休場）</span>
                         ) : isZeroGames ? (
                           <span className="text-zinc-400 font-medium">
@@ -535,7 +532,7 @@ export const PlayerStatsCharts: React.FC<PlayerStatsChartsProps> = ({ player, on
                           <span className="px-2.5 py-1 rounded-lg bg-zinc-800/60 border border-zinc-700/60 text-zinc-400 font-medium text-xs">
                             奨励会・研修会等在籍期間
                           </span>
-                        ) : isLeave ? (
+                        ) : isLeave && isZeroGames ? (
                           <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 font-medium text-xs">
                             公式戦休場中
                           </span>
@@ -1073,7 +1070,7 @@ export const YearlyChartZoomModal: React.FC<YearlyChartZoomModalProps> = ({
               <span className="text-zinc-400 font-medium text-sm">
                 プロ入り前（公式戦未出場）
               </span>
-            ) : isLeave ? (
+            ) : isLeave && isZeroGames ? (
               <span className="text-amber-400 font-medium text-sm">
                 公式戦休場（1年間休場）
               </span>
@@ -1092,7 +1089,7 @@ export const YearlyChartZoomModal: React.FC<YearlyChartZoomModalProps> = ({
               <span className="px-3 py-1.5 rounded-xl bg-zinc-800/60 border border-zinc-700/60 text-zinc-400 font-medium text-xs">
                 奨励会・研修会等在籍期間
               </span>
-            ) : isLeave ? (
+            ) : isLeave && isZeroGames ? (
               <span className="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 font-medium text-xs">
                 公式戦休場中
               </span>
