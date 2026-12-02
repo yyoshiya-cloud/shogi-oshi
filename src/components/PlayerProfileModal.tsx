@@ -360,7 +360,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
             </span>
             {isPlayerRetiredStatus(activePlayer) && (
               <span
-                className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-zinc-700 text-zinc-200 border border-zinc-500/80"
+                className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-zinc-700 text-red-400 border border-zinc-500/80"
                 title={formatPlayerRetirementDate(activePlayer)}
               >
                 引退
@@ -713,7 +713,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                 {isPlayerRetiredStatus(activePlayer) && (
                   <div className="mt-3 px-3 py-2 rounded-xl bg-zinc-800/70 border border-zinc-600/60 flex items-center justify-between gap-2 flex-wrap text-xs">
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-zinc-700 text-zinc-200 border border-zinc-500/80">
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-zinc-700 text-red-400 border border-zinc-500/80">
                         引退
                       </span>
                       <span className="font-bold text-zinc-200">

@@ -244,7 +244,7 @@ export const OshiDashboard: React.FC<OshiDashboardProps> = ({
                         <OshiBadgeTag badge={config.badge} size="xs" />
                         {isPlayerRetiredStatus(player) && (
                           <span
-                            className="text-[9px] font-black px-1.5 py-0.2 rounded bg-zinc-700 text-zinc-200 border border-zinc-500/80"
+                            className="text-[9px] font-black px-1.5 py-0.2 rounded bg-zinc-700 text-red-400 border border-zinc-500/80"
                             title={formatPlayerRetirementDate(player)}
                           >
                             引退
