@@ -23,8 +23,9 @@ import {
 import { AndroidFrame } from './components/AndroidFrame';
 import { isTodayOrResultNotification } from './utils/notificationFilter';
 import { getTodayDateString } from './utils/dateUtils';
-import { registerDynamicNameHistory } from './utils/playerUtils';
+import { registerDynamicNameHistory, findCanonicalPlayerMatch } from './utils/playerUtils';
 import { clearPlayerMatchCache } from './services/shogiDbMatchEnrichment';
+import { updateMatchStatsData } from './utils/yearRecordsGenerator';
 import { OshiDashboard } from './components/OshiDashboard';
 import { CalendarScheduleView } from './components/CalendarScheduleView';
 import { PlayerDirectory } from './components/PlayerDirectory';
@@ -104,21 +105,74 @@ export default function App() {
 
       if (data.fiscalResults && typeof data.fiscalResults === 'object' && Object.keys(data.fiscalResults).length > 0) {
         replaceStoredFiscalResults(data.fiscalResults);
+        updateMatchStatsData(data.fiscalResults);
         clearPlayerMatchCache();
       }
 
+      const nextMatches: Match[] = Array.isArray(data.matches) ? data.matches : matchesList;
       if (Array.isArray(data.matches)) {
         setMatchesList(data.matches);
         saveStoredMatches(data.matches);
       }
 
       if (Array.isArray(data.players) && data.players.length > 0) {
-        setPlayersList(data.players);
-        saveStoredPlayers(data.players);
+        const dbPlayers: Player[] = data.players;
+        setPlayersList(dbPlayers);
+        saveStoredPlayers(dbPlayers);
         setSelectedPlayer((cur) => {
           if (!cur) return null;
-          return data.players.find((p: Player) => p.id === cur.id) || cur;
+          return findCanonicalPlayerMatch(cur.id || cur.name, dbPlayers) || cur;
         });
+
+        // Migrate any legacy slug IDs in local followedList to canonical DB player IDs
+        const currentFollowed = getStoredFollowed();
+        const mergedFollowedMap = new Map<string, FollowedPlayerConfig>();
+        let followedChanged = false;
+        for (const item of currentFollowed) {
+          const matched = findCanonicalPlayerMatch(item.playerId, dbPlayers);
+          if (!matched) {
+            followedChanged = true;
+            continue;
+          }
+          if (matched.id !== item.playerId) {
+            followedChanged = true;
+          }
+          const existing = mergedFollowedMap.get(matched.id);
+          if (!existing) {
+            mergedFollowedMap.set(matched.id, { ...item, playerId: matched.id });
+          } else {
+            followedChanged = true;
+            mergedFollowedMap.set(matched.id, {
+              ...existing,
+              cheerCount: Math.max(existing.cheerCount || 0, item.cheerCount || 0),
+              cheeringNote: existing.cheeringNote || item.cheeringNote,
+              fanComments: [...(existing.fanComments || []), ...(item.fanComments || [])],
+            });
+          }
+        }
+        const migratedFollowed = Array.from(mergedFollowedMap.values());
+        if (followedChanged || migratedFollowed.length !== currentFollowed.length) {
+          saveStoredFollowed(migratedFollowed);
+        }
+        setFollowedList(migratedFollowed);
+
+        // Clean & remap notification player IDs against migrated followed list
+        const followedIdsSet = new Set(migratedFollowed.map((f) => f.playerId));
+        const rawNotifs = getStoredNotifications(nextMatches);
+        const migratedNotifs = rawNotifs
+          .map((n) => {
+            if (!n.playerId) return n;
+            const matched = findCanonicalPlayerMatch(n.playerId, dbPlayers);
+            return matched ? { ...n, playerId: matched.id } : n;
+          })
+          .filter((n) => {
+            if (n.playerId && !followedIdsSet.has(n.playerId)) return false;
+            return isTodayOrResultNotification(n, nextMatches);
+          });
+        setNotifications(migratedNotifs);
+        saveStoredNotifications(migratedNotifs);
+        const nextUnread = migratedNotifs.find((n) => !n.read) || null;
+        setActiveHeadsUp(nextUnread);
 
         const now = new Date();
         const timeStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -239,7 +293,9 @@ export default function App() {
     setFollowedList(updated);
     saveStoredFollowed(updated);
 
-    const target = playersList.find((p) => p.id === config.playerId) || PLAYERS_DATA.find((p) => p.id === config.playerId);
+    const target =
+      findCanonicalPlayerMatch(config.playerId, playersList) ||
+      findCanonicalPlayerMatch(config.playerId, PLAYERS_DATA);
     if (target) {
       setSyncToast(`【推し登録】${target.name} を登録しました。`);
       setTimeout(() => setSyncToast(null), 3500);
@@ -248,7 +304,10 @@ export default function App() {
       const todayStr = getTodayDateString();
       const todayMatch = matchesList.find(
         (m) =>
-          (m.player1Id === target.id || m.player2Id === target.id) &&
+          (m.player1Id === target.id ||
+            m.player2Id === target.id ||
+            m.sentePlayerId === target.id ||
+            m.gotePlayerId === target.id) &&
           (m.status === 'live' || m.date === todayStr)
       );
       if (todayMatch) {

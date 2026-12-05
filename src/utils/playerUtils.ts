@@ -218,8 +218,20 @@ export function calculateAgeFromBirthDateString(birthDateStr?: string | null): n
  * Formats a birthdate string into "YYYY年MM月DD日\n（XX歳）".
  * Handles YYYY-MM-DD, YYYY/MM/DD, YYYYMMDD, and YYYY年MM月DD日 formats.
  */
-export function formatBirthDateWithAge(birthDateStr?: string | null): string {
-  if (!birthDateStr) return '公式名鑑参照';
+export function formatBirthDateWithAge(
+  birthDateStr?: string | null,
+  explicitAge?: number | null
+): string {
+  const hasExplicitAge =
+    explicitAge !== undefined &&
+    explicitAge !== null &&
+    Number.isFinite(explicitAge) &&
+    explicitAge >= 0 &&
+    explicitAge <= 130;
+
+  if (!birthDateStr) {
+    return hasExplicitAge ? `（${explicitAge}歳）` : '公式名鑑参照';
+  }
 
   const clean = birthDateStr.trim();
 
@@ -229,7 +241,7 @@ export function formatBirthDateWithAge(birthDateStr?: string | null): string {
     const y = parseInt(matchCompact[1], 10);
     const m = parseInt(matchCompact[2], 10);
     const d = parseInt(matchCompact[3], 10);
-    const age = calculateAge(y, m, d);
+    const age = hasExplicitAge ? explicitAge! : calculateAge(y, m, d);
     return `${y}年${matchCompact[2]}月${matchCompact[3]}日\n（${age}歳）`;
   }
 
@@ -239,7 +251,7 @@ export function formatBirthDateWithAge(birthDateStr?: string | null): string {
     const y = parseInt(matchIso[1], 10);
     const m = parseInt(matchIso[2], 10);
     const d = parseInt(matchIso[3], 10);
-    const age = calculateAge(y, m, d);
+    const age = hasExplicitAge ? explicitAge! : calculateAge(y, m, d);
     const mm = String(m).padStart(2, '0');
     const dd = String(d).padStart(2, '0');
     return `${y}年${mm}月${dd}日\n（${age}歳）`;
@@ -251,7 +263,7 @@ export function formatBirthDateWithAge(birthDateStr?: string | null): string {
     const y = parseInt(matchJp[1], 10);
     const m = parseInt(matchJp[2], 10);
     const d = parseInt(matchJp[3], 10);
-    const age = calculateAge(y, m, d);
+    const age = hasExplicitAge ? explicitAge! : calculateAge(y, m, d);
     const mm = String(m).padStart(2, '0');
     const dd = String(d).padStart(2, '0');
     return `${y}年${mm}月${dd}日\n（${age}歳）`;
@@ -697,9 +709,10 @@ export function normalizeShogiPlayerNameForMatch(name: string): string {
  * Creates a safe fallback player object for unregistered players, amateurs,
  * or provisional tournament slots (e.g. '勝者', '〇〇戦の勝者', '〇〇アマ').
  */
-export function createFallbackPlayer(rawIdOrName: string): Player {
-  const cleanName = (rawIdOrName || '未定')
-    .replace(/^pro-|^lady-|^player-/, '')
+export function createFallbackPlayer(rawIdOrName: string, displayNameHint?: string): Player {
+  const effectiveLabel = (displayNameHint && displayNameHint.trim()) ? displayNameHint.trim() : (rawIdOrName || '未定');
+  const cleanName = effectiveLabel
+    .replace(/^jsa-lady-|^jsa-|^lpsa-p-|^pro-|^lady-|^player-/, '')
     .replace(/_/g, ' ')
     .trim();
 
@@ -720,7 +733,7 @@ export function createFallbackPlayer(rawIdOrName: string): Player {
     : '公式戦対局者';
 
   return {
-    id: isSumisaki ? 'pro-toshiki_sumisaki' : rawIdOrName,
+    id: isSumisaki ? 'toshiki_sumisaki' : rawIdOrName,
     name: isSumisaki ? '炭﨑 俊毅' : formatPlayerName(cleanName),
     type: cleanName.includes('女流') ? 'women' : 'pro',
     affiliation: cleanName.includes('LPSA') ? 'LPSA' : '日本将棋連盟',
@@ -767,35 +780,83 @@ export function createFallbackPlayer(rawIdOrName: string): Player {
   };
 }
 
+function pickPreferredCanonicalPlayer(candidates: Player[]): Player | null {
+  if (!candidates || candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0];
+  return [...candidates].sort((a, b) => {
+    const aIsAliasPrefix = /^(jsa-|lpsa-)/.test(a.id) ? 1 : 0;
+    const bIsAliasPrefix = /^(jsa-|lpsa-)/.test(b.id) ? 1 : 0;
+    if (aIsAliasPrefix !== bIsAliasPrefix) return aIsAliasPrefix - bIsAliasPrefix;
+    const aHasStats = (a.careerWins || 0) + (a.careerLosses || 0) > 0 ? 0 : 1;
+    const bHasStats = (b.careerWins || 0) + (b.careerLosses || 0) > 0 ? 0 : 1;
+    if (aHasStats !== bHasStats) return aHasStats - bHasStats;
+    const aHasNum = (a.playerNumber || 0) > 0 ? 0 : 1;
+    const bHasNum = (b.playerNumber || 0) > 0 ? 0 : 1;
+    return aHasNum - bHasNum;
+  })[0];
+}
+
 /**
- * Resolves a player by ID or name against the players database.
- * If not found (e.g. amateur, provisional '勝者', student, etc.),
- * returns a safe, fully-typed Player object so modals and displays never crash or fail to open.
+ * Resolves a player ID, legacy slug, or kanji name to an authoritative DB Player object.
+ * Returns null if no matching player exists in `players`.
  */
-export function resolvePlayer(id: string | undefined, players: Player[]): Player {
-  const targetId = (id || '未定').trim();
+export function findCanonicalPlayerMatch(idOrName: string | undefined, players: Player[]): Player | null {
+  if (!idOrName || !players || players.length === 0) return null;
+  const targetId = idOrName.trim();
+  if (!targetId) return null;
 
   // 1. Direct ID match
   const byId = players.find((p) => p.id === targetId);
   if (byId) return byId;
 
-  // 2. Direct name match (ignoring whitespace)
-  const clean = targetId.replace(/^pro-|^lady-|^player-/, '').replace(/_/g, ' ').replace(/\s+/g, '');
-  const byCleanName = players.find((p) => p.name.replace(/\s+/g, '') === clean);
-  if (byCleanName) return byCleanName;
+  // 1b. Stripped / swapped romanized slug match (e.g. "fujii-sota" -> "sota_fujii", "pro-akira_inaba" -> "akira_inaba")
+  const strippedSlug = targetId.replace(/^(?:jsa-lady-|jsa-|lpsa-p-|pro-|lady-|player-)/, '');
+  if (strippedSlug && strippedSlug !== targetId) {
+    const byStripped = players.find((p) => p.id === strippedSlug);
+    if (byStripped) return byStripped;
+  }
+  const slugParts = strippedSlug.split(/[-_]/).filter(Boolean);
+  if (slugParts.length === 2) {
+    const [a, b] = slugParts;
+    const candidates = new Set([
+      `${a}_${b}`,
+      `${b}_${a}`,
+      `${a}-${b}`,
+      `${b}-${a}`,
+      `pro-${a}_${b}`,
+      `pro-${b}_${a}`,
+      `lady-${a}_${b}`,
+      `lady-${b}_${a}`,
+    ]);
+    const slugMatches = players.filter((p) => candidates.has(p.id));
+    const bestSlug = pickPreferredCanonicalPlayer(slugMatches);
+    if (bestSlug) return bestSlug;
+  }
 
-  // 3. Special check for Toshiki Sumizaki (pro-346 / sumisaki)
+  // 2. Direct name match (ignoring whitespace)
+  const clean = targetId
+    .replace(/^(?:jsa-lady-|jsa-|lpsa-p-|pro-|lady-|player-)/, '')
+    .replace(/_/g, ' ')
+    .replace(/\s+/g, '');
+  const cleanMatches = players.filter((p) => p.name.replace(/\s+/g, '') === clean);
+  const bestClean = pickPreferredCanonicalPlayer(cleanMatches);
+  if (bestClean) return bestClean;
+
+  // 3. Special check for Toshiki Sumizaki (346 / toshiki_sumisaki)
   if (
     targetId.includes('炭崎') ||
     targetId.includes('炭﨑') ||
     targetId.includes('sumisaki') ||
     targetId.includes('346')
   ) {
-    const sumisaki = players.find(
-      (p) =>
-        p.playerNumber === 346 ||
-        p.id === 'pro-toshiki_sumisaki' ||
-        (p.name.includes('炭') && p.name.includes('俊毅'))
+    const sumisaki = pickPreferredCanonicalPlayer(
+      players.filter(
+        (p) =>
+          p.playerNumber === 346 ||
+          p.id === 'toshiki_sumisaki' ||
+          p.id === 'pro-toshiki_sumisaki' ||
+          (p.name.includes('炭') && p.name.includes('俊毅'))
+      )
     );
     if (sumisaki) return sumisaki;
   }
@@ -803,15 +864,16 @@ export function resolvePlayer(id: string | undefined, players: Player[]): Player
   // 4. Normalized name match (fuzzy handling kanji variants like 﨑/崎, 齊/斉, 髙/高)
   const normTarget = normalizeShogiPlayerNameForMatch(clean);
   if (normTarget) {
-    const byNorm = players.find((p) => {
-      const pNorm = normalizeShogiPlayerNameForMatch(p.name);
-      return pNorm === normTarget;
-    });
-    if (byNorm) return byNorm;
+    const normMatches = players.filter((p) => normalizeShogiPlayerNameForMatch(p.name) === normTarget);
+    const bestNorm = pickPreferredCanonicalPlayer(normMatches);
+    if (bestNorm) return bestNorm;
 
     // Former name match (e.g. 里見香奈 -> 福間香奈)
-    const byFormerName = players.find((p) => p.formerName && normalizeShogiPlayerNameForMatch(p.formerName) === normTarget);
-    if (byFormerName) return byFormerName;
+    const formerMatches = players.filter(
+      (p) => p.formerName && normalizeShogiPlayerNameForMatch(p.formerName) === normTarget
+    );
+    const bestFormer = pickPreferredCanonicalPlayer(formerMatches);
+    if (bestFormer) return bestFormer;
 
     // Dynamic DB player_name_history lookup
     const mappedPlayerId = dynamicNameToPlayerId.get(normTarget);
@@ -833,14 +895,36 @@ export function resolvePlayer(id: string | undefined, players: Player[]): Player
     '木村さゆり': '竹部さゆり',
     '藤森香織': '上川香織',
   };
-  const mappedName = KNOWN_NAME_CHANGES[clean] || KNOWN_NAME_CHANGES[normTarget];
+  const mappedName = KNOWN_NAME_CHANGES[clean] || (normTarget ? KNOWN_NAME_CHANGES[normTarget] : undefined);
   if (mappedName) {
-    const byMapped = players.find((p) => p.name.replace(/\s+/g, '') === mappedName || normalizeShogiPlayerNameForMatch(p.name) === normalizeShogiPlayerNameForMatch(mappedName));
-    if (byMapped) return byMapped;
+    const mappedMatches = players.filter(
+      (p) =>
+        p.name.replace(/\s+/g, '') === mappedName ||
+        normalizeShogiPlayerNameForMatch(p.name) === normalizeShogiPlayerNameForMatch(mappedName)
+    );
+    const bestMapped = pickPreferredCanonicalPlayer(mappedMatches);
+    if (bestMapped) return bestMapped;
   }
 
-  // 5. Fallback safe Player object
-  return createFallbackPlayer(targetId);
+  return null;
+}
+
+/**
+ * Resolves a player by ID or name against the players database.
+ * If not found (e.g. amateur, provisional '勝者', student, etc.),
+ * returns a safe, fully-typed Player object so modals and displays never crash or fail to open.
+ */
+export function resolvePlayer(id: string | undefined, players: Player[], displayNameHint?: string): Player {
+  const targetId = (id || '未定').trim();
+  const matched = findCanonicalPlayerMatch(targetId, players);
+  if (matched) return matched;
+
+  if (displayNameHint && displayNameHint.trim() && !displayNameHint.includes('勝者')) {
+    const matchedByHint = findCanonicalPlayerMatch(displayNameHint.trim(), players);
+    if (matchedByHint) return matchedByHint;
+  }
+
+  return createFallbackPlayer(targetId, displayNameHint);
 }
 
 /**

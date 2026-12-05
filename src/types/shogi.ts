@@ -38,6 +38,7 @@ export interface Player {
   playerNumber?: number; // 棋士番号 / 女流番号
   photoUrl?: string;
   birthDate: string; // YYYY-MM-DD
+  age?: number;
   birthPlace: string;
   master: string; // 師匠
   style: '居飛車' | '振り飛車' | 'オールラウンダー';
@@ -49,6 +50,7 @@ export interface Player {
   achievements?: string;
   heldTitles: string[]; // 現在保持しているタイトル
   totalTitles: number; // 通算タイトル獲得数
+  titleCounts?: Record<string, number>;
   titleHistory: string;
   eiseiTitles?: string[]; // 永世資格・名誉称号・クイーン称号リスト (永世竜王, 永世棋聖, クイーン名人など)
   careerWins: number;
@@ -84,6 +86,8 @@ export interface Player {
     reason?: string;
   };
   retirementDate?: string; // YYYY-MM-DD (引退年月日)
+  status?: string;
+  isRetired?: boolean;
   manualFields?: string[]; // 手動編集されたフィールドキー一覧（公式同期・再構成時も上書きしない）
 }
 
@@ -119,6 +123,8 @@ export interface Match {
   time: string; // e.g. "09:00"
   player1Id: string; // First player
   player2Id: string; // Second player
+  player1Name?: string; // Display name hint (e.g. "勝者" or unregistered player)
+  player2Name?: string; // Display name hint
   sentePlayerId?: string; // 先手 (None if unrevealed / furikoma before match)
   gotePlayerId?: string; // 後手
   status: MatchStatus;
@@ -179,6 +185,10 @@ export interface PlayerNameHistoryItem {
   playerId: string;
   oldName: string;
   newName: string;
+  oldKana?: string;
+  newKana?: string;
+  reason?: string;
+  effectiveDate?: string;
   changedAt: string;
   note?: string;
 }

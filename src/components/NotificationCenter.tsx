@@ -121,7 +121,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
       `本日 ${info.shortDisplay} 09:00〜 第85期 順位戦 A級 5回戦 (vs 永瀬拓矢 九段)。特別対局室にて対局開始！`,
       'match_day',
       'match-live-01',
-      'fujii-sota'
+      'sota_fujii'
     );
     setIsTestSending(false);
     onRefreshNotifications();
@@ -135,7 +135,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
       '本日特別対局室にて藤井聡太名人 vs 永瀬拓矢九段の対局が開始。戦型は角換わり腰掛け銀です。',
       'match_start',
       'match-live-01',
-      'fujii-sota'
+      'sota_fujii'
     );
     setIsTestSending(false);
     onRefreshNotifications();
@@ -154,7 +154,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
       '第39期 竜王戦 第2局にて、藤井竜王が伊藤匠叡王に115手で勝利（2連勝）。棋譜をアプリ内で直接再生できます。',
       'match_result',
       'match-fin-01',
-      'fujii-sota'
+      'sota_fujii'
     );
     setIsTestSending(false);
     onRefreshNotifications();
@@ -173,7 +173,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
       '第4期 白玲戦 七番勝負 第6局にて、西山白玲が福間女流四冠に127手で勝利しタイトル防衛！',
       'match_result',
       'match-fin-02',
-      'nishiyama-tomoka'
+      'tomoka_nishiyama'
     );
     setIsTestSending(false);
     onRefreshNotifications();

@@ -9,12 +9,12 @@ const STORAGE_KEYS = {
   FOLLOWED: 'shogi_oshi_followed_v2',
   NOTIFICATIONS: 'shogi_oshi_notifications_v3',
   SETTINGS: 'shogi_oshi_settings_v2',
-  PLAYERS: 'shogi_oshi_all_players_v16',
-  LAST_SYNC: 'shogi_oshi_players_last_sync_v16',
-  MATCHES: 'shogi_oshi_all_matches_v2',
-  MATCH_LAST_SYNC: 'shogi_oshi_matches_last_sync_v2',
-  RESULTS_2026: 'shogi_oshi_results_2026_v5',
-  RESULTS_LAST_SYNC: 'shogi_oshi_results_last_sync_v2',
+  PLAYERS: 'shogi_oshi_all_players_v17',
+  LAST_SYNC: 'shogi_oshi_players_last_sync_v17',
+  MATCHES: 'shogi_oshi_all_matches_v3',
+  MATCH_LAST_SYNC: 'shogi_oshi_matches_last_sync_v3',
+  RESULTS_2026: 'shogi_oshi_results_2026_v6',
+  RESULTS_LAST_SYNC: 'shogi_oshi_results_last_sync_v3',
 };
 
 /**
@@ -64,7 +64,7 @@ pruneOldStorage();
 
 const DEFAULT_FOLLOWED: FollowedPlayerConfig[] = [
   {
-    playerId: 'fujii-sota',
+    playerId: 'sota_fujii',
     badge: '本命',
     color: '#6366f1',
     cheeringNote: '',
@@ -83,7 +83,7 @@ const DEFAULT_FOLLOWED: FollowedPlayerConfig[] = [
     ]
   },
   {
-    playerId: 'fukuma-kana',
+    playerId: 'kana_fukuma',
     badge: '神推し',
     color: '#ec4899',
     cheeringNote: '',
@@ -113,7 +113,7 @@ function getDefaultNotifications(): PushNotificationItem[] {
       body: `本日 ${todayInfo.shortDisplay} 09:00〜 竜王戦 七番勝負 (vs 服部慎一郎 七段)。京都・仁和寺にて対局中！`,
       type: 'match_day',
       matchId: 'match-fin-01',
-      playerId: 'fujii-sota',
+      playerId: 'sota_fujii',
       timestamp: `${todayStr}T08:00:00`,
       read: true,
     },
@@ -123,7 +123,7 @@ function getDefaultNotifications(): PushNotificationItem[] {
       body: '第4期 白玲戦 七番勝負 第6局にて、西山白玲が福間女流四冠に127手で勝利し白玲を防衛！棋譜速報が公開されました。',
       type: 'match_result',
       matchId: 'match-fin-02',
-      playerId: 'nishiyama-tomoka',
+      playerId: 'tomoka_nishiyama',
       timestamp: `${todayStr}T17:45:00`,
       read: true,
     },
@@ -133,7 +133,7 @@ function getDefaultNotifications(): PushNotificationItem[] {
       body: '第39期 竜王戦 第2局にて、藤井竜王が伊藤匠叡王に115手で勝利（2連勝）。棋譜をアプリ内で再生できます。',
       type: 'match_result',
       matchId: 'match-fin-01',
-      playerId: 'fujii-sota',
+      playerId: 'sota_fujii',
       timestamp: `${todayStr}T18:10:00`,
       read: true,
     },
@@ -143,7 +143,7 @@ function getDefaultNotifications(): PushNotificationItem[] {
       body: '第18期 マイナビ女子オープン本戦 2回戦にて勝利。終局までの棋譜を再生できます。',
       type: 'match_result',
       matchId: 'match-fin-04',
-      playerId: 'fukuma-kana',
+      playerId: 'kana_fukuma',
       timestamp: `${todayStr}T18:30:00`,
       read: true,
     }
@@ -222,12 +222,14 @@ export function saveStoredPlayers(data: Player[]): void {
       const slim = data.map((p) => ({
         id: p.id,
         name: p.name,
+        furigana: p.furigana,
         formerName: p.formerName,
         type: p.type,
         affiliation: p.affiliation,
         playerNumber: p.playerNumber,
         style: p.style,
         birthDate: p.birthDate,
+        age: p.age,
         birthPlace: p.birthPlace,
         master: p.master,
         currentYearWins: p.currentYearWins,
@@ -248,6 +250,7 @@ export function saveStoredPlayers(data: Player[]): void {
         highlights: p.highlights,
         leaveInfo: p.leaveInfo,
         retirementDate: p.retirementDate,
+        status: p.status,
       }));
       localStorage.setItem(STORAGE_KEYS.PLAYERS, JSON.stringify(slim));
     } catch {}

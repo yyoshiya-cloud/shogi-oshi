@@ -88,7 +88,7 @@ function matchJunisenFilter(p: Player, filter: string): boolean {
   if (isPlayerRetired(p)) return false;
   if (p.type === 'women') {
     const jc = p.junisenClass || '';
-    if (filter === '白玲') return jc.includes('白玲') || (p.heldTitles && p.heldTitles.includes('白玲'));
+    if (filter === '白玲') return jc.includes('白玲') || (p.rank || '').includes('白玲');
     if (filter === '女流A級') return jc.startsWith('A級');
     if (filter === '女流B級') return jc.startsWith('B級');
     if (filter === '女流C級') return jc.startsWith('C級');
@@ -319,8 +319,8 @@ const PlayerCardItem = memo(({ player, isFollowed, followConfig, mode = 'directo
           <div>
             <span className="text-[9px] text-zinc-500 block">今年度成績</span>
             <span className="font-bold text-emerald-400 font-serif-jp">
-              {player.currentYearWins > 0 || player.currentYearLosses > 0
-                ? `${(player.currentYearWinRate * 100).toFixed(0)}%`
+              {player.currentYearWins + player.currentYearLosses > 0
+                ? `${((player.currentYearWins / (player.currentYearWins + player.currentYearLosses)) * 100).toFixed(0)}%`
                 : '0%'}
             </span>
           </div>

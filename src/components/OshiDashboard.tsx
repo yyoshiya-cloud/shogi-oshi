@@ -1,7 +1,7 @@
 import React from 'react';
 import { Player, FollowedPlayerConfig, Match } from '../types/shogi';
 import { getTodayDateString, getTodayInfo } from '../utils/dateUtils';
-import { formatPlayerName, formatPlayerRankAndDan, isPlayerOnLeave, formatPlayerLeavePeriod, isPlayerRetiredStatus, formatPlayerRetirementDate, getPlayerNumberPrefix } from '../utils/playerUtils';
+import { formatPlayerName, formatPlayerRankAndDan, isPlayerOnLeave, formatPlayerLeavePeriod, isPlayerRetiredStatus, formatPlayerRetirementDate, getPlayerNumberPrefix, findCanonicalPlayerMatch, resolvePlayer } from '../utils/playerUtils';
 import { OshiBadgeTag } from '../utils/badgeUtils';
 import { getPlayerTotalTitles, formatEiseiBadgeLabel } from '../utils/titleUtils';
 import {
@@ -50,17 +50,8 @@ export const OshiDashboard: React.FC<OshiDashboardProps> = ({
       followedList.some((f) => f.playerId === m.player2Id)
   );
 
-  const getPlayer = (id: string): Player => {
-    const p = followedPlayerMap.get(id) || players.find((pl) => pl.id === id);
-    if (p) return p;
-    const clean = id.replace(/^pro-|^lady-|^player-/, '').replace(/_/g, ' ').replace(/\s+/g, '');
-    const byName = players.find((pl) => pl.name.replace(/\s+/g, '') === clean);
-    if (byName) return byName;
-    return {
-      id,
-      name: id.replace(/^pro-|^lady-|^player-/, '').replace(/_/g, ' '),
-      rank: '棋士',
-    } as unknown as Player;
+  const getPlayer = (id: string, nameHint?: string): Player => {
+    return resolvePlayer(id, players, nameHint);
   };
 
   return (
@@ -75,8 +66,8 @@ export const OshiDashboard: React.FC<OshiDashboardProps> = ({
           </div>
 
           {followedTodayMatches.map((m) => {
-            const p1 = getPlayer(m.player1Id);
-            const p2 = getPlayer(m.player2Id);
+            const p1 = getPlayer(m.player1Id, m.player1Name);
+            const p2 = getPlayer(m.player2Id, m.player2Name);
 
             return (
               <div
@@ -185,7 +176,7 @@ export const OshiDashboard: React.FC<OshiDashboardProps> = ({
         ) : (
           <div className="space-y-3">
             {followedList.map((config) => {
-              const player = followedPlayerMap.get(config.playerId);
+              const player = followedPlayerMap.get(config.playerId) || findCanonicalPlayerMatch(config.playerId, players);
               if (!player) return null;
 
               // Next upcoming match for this player
@@ -196,14 +187,19 @@ export const OshiDashboard: React.FC<OshiDashboardProps> = ({
                   m.date >= todayDate
               );
 
+              const oppId = nextMatch
+                ? nextMatch.player1Id === player.id
+                  ? nextMatch.player2Id
+                  : nextMatch.player1Id
+                : '';
+              const oppHint = nextMatch
+                ? nextMatch.player1Id === player.id
+                  ? nextMatch.player2Name
+                  : nextMatch.player1Name
+                : undefined;
               const opponent = nextMatch
-                ? players.find(
-                    (p) =>
-                      p.id ===
-                      (nextMatch.player1Id === player.id
-                        ? nextMatch.player2Id
-                        : nextMatch.player1Id)
-                  )
+                ? findCanonicalPlayerMatch(oppId, players) ||
+                  (oppHint ? resolvePlayer(oppId, players, oppHint) : null)
                 : null;
 
               return (
@@ -350,7 +346,9 @@ export const OshiDashboard: React.FC<OshiDashboardProps> = ({
                       <div className="border-l border-zinc-800 pl-3">
                         <span className="text-[9px] text-zinc-500 block">今年度勝率</span>
                         <span className="font-bold text-emerald-400 font-serif-jp">
-                          {player.currentYearWins + player.currentYearLosses > 0 ? `${(player.currentYearWinRate * 100).toFixed(0)}%` : ''}
+                          {player.currentYearWins + player.currentYearLosses > 0
+                            ? `${((player.currentYearWins / (player.currentYearWins + player.currentYearLosses)) * 100).toFixed(0)}%`
+                            : ''}
                         </span>
                       </div>
                     </div>

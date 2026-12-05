@@ -1,7 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Player, YearRecord } from '../types/shogi';
+import { Player, YearRecord, Match } from '../types/shogi';
 import { isPlayerOnLeave, formatWinRate, formatPlayerRankAndDan } from '../utils/playerUtils';
+import { getStoredFiscalResults, hasMemoryFiscalResults } from '../utils/storage';
+import { computePlayerYearRecordsFromResults } from '../utils/yearRecordsGenerator';
 import {
   Trophy,
   TrendingUp,
@@ -328,13 +330,25 @@ export const PlayerYearlyChartSvg: React.FC<PlayerYearlyChartSvgProps> = ({
 
 export interface PlayerStatsChartsProps {
   player: Player;
+  matches?: Match[];
   onOpenZoom?: () => void;
 }
 
-export const PlayerStatsCharts: React.FC<PlayerStatsChartsProps> = ({ player, onOpenZoom }) => {
+export const PlayerStatsCharts: React.FC<PlayerStatsChartsProps> = ({ player, matches = [], onOpenZoom }) => {
   const [activeTab, setActiveTab] = useState<'yearly' | 'opening' | 'rivals'>('yearly');
   const [selectedYearIndex, setSelectedYearIndex] = useState<number | null>(null);
   const [isZoomModalOpen, setIsZoomModalOpen] = useState(false);
+  const [resultsRevision, setResultsRevision] = useState(0);
+
+  useEffect(() => {
+    const onUpdated = () => setResultsRevision((prev) => prev + 1);
+    window.addEventListener('shogi_results_updated', onUpdated);
+    window.addEventListener('shogi_fiscal_results_updated', onUpdated);
+    return () => {
+      window.removeEventListener('shogi_results_updated', onUpdated);
+      window.removeEventListener('shogi_fiscal_results_updated', onUpdated);
+    };
+  }, []);
 
   const handleOpenZoom = () => {
     if (onOpenZoom) {
@@ -361,13 +375,16 @@ export const PlayerStatsCharts: React.FC<PlayerStatsChartsProps> = ({ player, on
 
   const onLeave = isPlayerOnLeave(player);
 
-  // Display year records directly as stored in the integrated DB (descending by year)
+  // Dynamically compute authoritative 2021-2026 yearly records from live DB match results (never trust stale snapshot yearRecords)
   const effectiveYearRecords = useMemo<YearRecord[]>(() => {
+    if (hasMemoryFiscalResults()) {
+      return computePlayerYearRecordsFromResults(player, getStoredFiscalResults(), matches);
+    }
     if (Array.isArray(player.yearRecords) && player.yearRecords.length > 0) {
       return [...player.yearRecords].sort((a, b) => b.year - a.year);
     }
-    return [];
-  }, [player]);
+    return computePlayerYearRecordsFromResults(player, getStoredFiscalResults(), matches);
+  }, [player, matches, resultsRevision]);
 
   return (
     <div className="space-y-6">
@@ -626,6 +643,7 @@ export const PlayerStatsCharts: React.FC<PlayerStatsChartsProps> = ({ player, on
                 {!onOpenZoom && isZoomModalOpen && (
                   <YearlyChartZoomModal
                     player={player}
+                    matches={matches}
                     isOpen={isZoomModalOpen}
                     onClose={() => setIsZoomModalOpen(false)}
                     initialYearIndex={selectedYearIndex}
@@ -905,6 +923,7 @@ export const PlayerStatsCharts: React.FC<PlayerStatsChartsProps> = ({ player, on
 
 export interface YearlyChartZoomModalProps {
   player: Player;
+  matches?: Match[];
   isOpen: boolean;
   onClose: () => void;
   initialYearIndex?: number | null;
@@ -912,16 +931,32 @@ export interface YearlyChartZoomModalProps {
 
 export const YearlyChartZoomModal: React.FC<YearlyChartZoomModalProps> = ({
   player,
+  matches = [],
   isOpen,
   onClose,
   initialYearIndex = null,
 }) => {
+  const [resultsRevision, setResultsRevision] = useState(0);
+
+  useEffect(() => {
+    const onUpdated = () => setResultsRevision((prev) => prev + 1);
+    window.addEventListener('shogi_results_updated', onUpdated);
+    window.addEventListener('shogi_fiscal_results_updated', onUpdated);
+    return () => {
+      window.removeEventListener('shogi_results_updated', onUpdated);
+      window.removeEventListener('shogi_fiscal_results_updated', onUpdated);
+    };
+  }, []);
+
   const effectiveYearRecords = useMemo<YearRecord[]>(() => {
+    if (hasMemoryFiscalResults()) {
+      return computePlayerYearRecordsFromResults(player, getStoredFiscalResults(), matches);
+    }
     if (Array.isArray(player.yearRecords) && player.yearRecords.length > 0) {
       return [...player.yearRecords].sort((a, b) => b.year - a.year);
     }
-    return [];
-  }, [player]);
+    return computePlayerYearRecordsFromResults(player, getStoredFiscalResults(), matches);
+  }, [player, matches, resultsRevision]);
 
   const [selectedYearIndex, setSelectedYearIndex] = useState<number | null>(
     initialYearIndex !== null ? initialYearIndex : 0

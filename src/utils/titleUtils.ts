@@ -7,9 +7,9 @@ import { Player } from '../types/shogi';
 const KNOWN_CAREER_TITLES: Record<string, number> = {
   // --- 棋士 ---
   '羽生善治': 99,
+  '藤井聡太': 38,
+  '谷川浩司': 57,
   '渡辺明': 31,
-  '藤井聡太': 28,
-  '谷川浩司': 27,
   '佐藤康光': 13,
   '森内俊之': 12,
   '加藤一二三': 8,
@@ -24,7 +24,8 @@ const KNOWN_CAREER_TITLES: Record<string, number> = {
   '深浦康市': 3,
   '屋敷伸之': 3,
   '藤井猛': 3,
-  '広瀬章人': 2,
+  '広瀬章人': 3,
+  '佐藤天彦': 3,
   '中村修': 2,
   '福崎文吾': 2,
   '森けい二': 2,
@@ -38,18 +39,22 @@ const KNOWN_CAREER_TITLES: Record<string, number> = {
   '斎藤慎太郎': 1,
   '高見泰地': 1,
   '伊藤匠': 1,
+  '糸谷哲郎': 1,
+  '三浦弘行': 1,
 
   // --- 女流棋士 ---
-  '福間香奈': 61,
-  '里見香奈': 61,
+  '福間香奈': 70,
+  '里見香奈': 70,
   '清水市代': 43,
+  '西山朋佳': 24,
   '中井広恵': 19,
-  '西山朋佳': 19,
   '加藤桃子': 9,
   '甲斐智美': 7,
-  '矢内理絵子': 6,
   '蛸島彰子': 7,
+  '矢内理絵子': 6,
   '斎田晴子': 4,
+  '千葉涼子': 2,
+  '上田初美': 2,
   '香川愛生': 2,
   '伊藤沙恵': 1,
   '渡部愛': 1,
@@ -61,41 +66,49 @@ const KNOWN_CAREER_TITLES: Record<string, number> = {
  */
 const KNOWN_CAREER_TITLES_BY_NUMBER: Record<number, number> = {
   // 棋士
-  307: 28, // 藤井聡太
-  175: 99,  // 羽生善治
-  235: 31,  // 渡辺明
-  131: 27,  // 谷川浩司
-  182: 13,  // 佐藤康光
-  183: 12,  // 森内俊之
-  147: 7,   // 南芳一
-  207: 7,   // 久保利明
-  264: 6,   // 豊島将之
-  195: 6,   // 郷田真隆
-  142: 5,   // 高橋道雄
-  276: 5,   // 永瀬拓矢
-  194: 3,   // 丸山忠久
-  201: 3,   // 深浦康市
-  189: 3,   // 屋敷伸之
-  198: 3,   // 藤井猛
-  255: 2,   // 広瀬章人
-  143: 2,   // 中村修
-  135: 2,   // 福崎文吾
-  146: 1,   // 島朗
-  148: 1,   // 塚田泰明
-  222: 1,   // 木村一基
-  278: 1,   // 菅井竜也
-  261: 1,   // 中村太地
-  286: 1,   // 斎藤慎太郎
-  284: 1,   // 高見泰地
-  324: 1,   // 伊藤匠
+  307: 38, // 藤井聡太
+  175: 99, // 羽生善治
+  235: 31, // 渡辺明
+  131: 57, // 谷川浩司
+  182: 13, // 佐藤康光
+  183: 12, // 森内俊之
+  147: 7,  // 南芳一
+  207: 7,  // 久保利明
+  264: 6,  // 豊島将之
+  195: 6,  // 郷田真隆
+  142: 5,  // 高橋道雄
+  276: 5,  // 永瀬拓矢
+  194: 3,  // 丸山忠久
+  201: 3,  // 深浦康市
+  189: 3,  // 屋敷伸之
+  198: 3,  // 藤井猛
+  255: 3,  // 広瀬章人
+  263: 3,  // 佐藤天彦
+  143: 2,  // 中村修
+  135: 2,  // 福崎文吾
+  146: 1,  // 島朗
+  148: 1,  // 塚田泰明
+  222: 1,  // 木村一基
+  278: 1,  // 菅井竜也
+  261: 1,  // 中村太地
+  286: 1,  // 斎藤慎太郎
+  284: 1,  // 高見泰地
+  324: 1,  // 伊藤匠
+  260: 1,  // 糸谷哲郎
+  204: 1,  // 三浦弘行
 };
 
 /**
- * 棋士・女流棋士の通算タイトル獲得期数を即座に確定して取得
+ * 棋士・女流棋士の通算タイトル獲得期数を確定して取得（統合DBの title_count / totalTitles を正として尊重）
  */
 export function getPlayerTotalTitles(player?: Partial<Player> | null): number {
   if (!player) return 0;
-  const explicit = player.totalTitles && player.totalTitles > 0 ? player.totalTitles : 0;
+  const rawTitleCount = Number((player as any).title_count ?? 0);
+  const rawTotalTitles = Number(player.totalTitles ?? 0);
+  const explicit = Math.max(
+    Number.isFinite(rawTitleCount) && rawTitleCount > 0 ? rawTitleCount : 0,
+    Number.isFinite(rawTotalTitles) && rawTotalTitles > 0 ? rawTotalTitles : 0
+  );
 
   const cleanName = (player.name || '').replace(/\s+/g, '').replace(/[※＊\*\(\)（）]/g, '');
   if (KNOWN_CAREER_TITLES[cleanName] !== undefined) {
@@ -305,7 +318,7 @@ export function isEiseiPlayer(player?: Partial<Player> | null): boolean {
   const cleanName = (player.name || '').replace(/\s+/g, '').replace(/[※＊\*\(\)（）]/g, '');
 
   // 永世資格を持たない棋士（師匠が永世称号保持者などの誤認防止）
-  if (cleanName === '都成竜馬' || player.id === 'pro-ryuuma_tonari') return false;
+  if (cleanName === '都成竜馬' || player.id === 'ryuuma_tonari' || player.id === 'pro-ryuuma_tonari') return false;
 
   // 既知の永世称号保持者・有資格者マスター
   if (KNOWN_EISEI_PLAYERS.has(cleanName)) return true;
@@ -333,7 +346,7 @@ export function getPlayerEiseiTitles(player?: Partial<Player> | null): string[] 
   const cleanName = (player.name || '').replace(/\s+/g, '').replace(/[※＊\*\(\)（）]/g, '');
 
   // 永世資格を持たない棋士（師匠が永世称号保持者などの誤認防止）
-  if (cleanName === '都成竜馬' || player.id === 'pro-ryuuma_tonari') return [];
+  if (cleanName === '都成竜馬' || player.id === 'ryuuma_tonari' || player.id === 'pro-ryuuma_tonari') return [];
 
   // 公式マスターマップに登録されている確実な称号
   if (KNOWN_EISEI_TITLES_MAP[cleanName]) {
@@ -371,7 +384,7 @@ export function evaluatePlayerEiseiTitles(player?: Partial<Player> | null): stri
   if (!player) return [];
   const cleanName = (player.name || '').replace(/\s+/g, '').replace(/[※＊\*\(\)（）]/g, '');
 
-  if (cleanName === '都成竜馬' || player.id === 'pro-ryuuma_tonari') return [];
+  if (cleanName === '都成竜馬' || player.id === 'ryuuma_tonari' || player.id === 'pro-ryuuma_tonari') return [];
 
   const text = `${player.rank || ''} ${player.danRank || ''} ${player.titleHistory || ''}`;
   const criteriaList = player.type === 'women' ? WOMEN_EISEI_TITLES_CRITERIA : MEN_EISEI_TITLES_CRITERIA;

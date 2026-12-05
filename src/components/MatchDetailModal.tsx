@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Match, Player } from '../types/shogi';
 import { getTodayDateString } from '../utils/dateUtils';
 import { getDirectHeadToHead } from '../utils/headToHeadUtils';
-import { formatPlayerRankAndDan, resolvePlayer, normalizeShogiPlayerNameForMatch } from '../utils/playerUtils';
+import { formatPlayerRankAndDan, resolvePlayer, findCanonicalPlayerMatch, normalizeShogiPlayerNameForMatch } from '../utils/playerUtils';
 import {
   X,
   Calendar,
@@ -56,8 +56,8 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
     };
   }, []);
 
-  const player1 = match ? resolvePlayer(match.player1Id, players) : null;
-  const player2 = match ? resolvePlayer(match.player2Id, players) : null;
+  const player1 = match ? resolvePlayer(match.player1Id, players, match.player1Name) : null;
+  const player2 = match ? resolvePlayer(match.player2Id, players, match.player2Name) : null;
 
   // Calculate direct head-to-head record from past match database (Must run before any early return)
   const h2h = useMemo(() => {
@@ -85,7 +85,7 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
     players.some((p) => p.id === player2.id || normalizeShogiPlayerNameForMatch(p.name) === normalizeShogiPlayerNameForMatch(player2.name)) ||
     (player2.playerNumber ?? 0) > 0;
 
-  const winner = match.winnerId ? players.find((p) => p.id === match.winnerId) : null;
+  const winner = match.winnerId ? findCanonicalPlayerMatch(match.winnerId, players) : null;
   const isP1Winner = Boolean(match.winnerId && (winner?.id === player1.id || match.winnerId === player1.id));
   const isP2Winner = Boolean(match.winnerId && (winner?.id === player2.id || match.winnerId === player2.id));
   const hasDecidedWinner = isP1Winner || isP2Winner;

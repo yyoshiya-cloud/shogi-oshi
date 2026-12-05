@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Match, Player, FollowedPlayerConfig, ShogiMonthlyResult } from '../types/shogi';
 import { getGoogleCalendarUrl, downloadMultipleICSFile, MatchExportItem } from '../utils/calendarExport';
 import { getTodayInfo, formatJapaneseDate } from '../utils/dateUtils';
-import { formatPlayerName, formatPlayerRankAndDan, resolvePlayer } from '../utils/playerUtils';
+import { formatPlayerName, formatPlayerRankAndDan, resolvePlayer, findCanonicalPlayerMatch } from '../utils/playerUtils';
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -52,7 +52,7 @@ export const getYoutubeBroadcastUrl = (match: Match): string | null => {
   // Check specific match on 2026-11-11 that has YouTube broadcast (渡部愛 vs 小野花依)
   if (
     match.date === '2026-11-11' &&
-    (match.highlights?.includes('渡部') || match.highlights?.includes('小野') || match.player1Id?.includes('watabe') || match.player2Id?.includes('ono'))
+    (match.highlights?.includes('渡部') || match.highlights?.includes('小野') || match.player1Id?.includes('watabe') || match.player1Id?.includes('watanabe') || match.player2Id?.includes('ono'))
   ) {
     return 'https://www.youtube.com/@shogi_channel';
   }
@@ -146,8 +146,8 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
 
   const followedPlayerIds = new Set(followedList.map((f) => f.playerId));
 
-  const getPlayer = (id: string): Player => {
-    return resolvePlayer(id, players);
+  const getPlayer = (id: string, nameHint?: string): Player => {
+    return resolvePlayer(id, players, nameHint);
   };
 
   // Selected Google Calendar export items
@@ -158,8 +158,8 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
       if (selectedGoogleIds.has(m.id)) {
         items.push({
           match: m,
-          p1: getPlayer(m.player1Id),
-          p2: getPlayer(m.player2Id),
+          p1: getPlayer(m.player1Id, m.player1Name),
+          p2: getPlayer(m.player2Id, m.player2Name),
         });
       }
     });
@@ -174,8 +174,8 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
       if (selectedIcsIds.has(m.id)) {
         items.push({
           match: m,
-          p1: getPlayer(m.player1Id),
-          p2: getPlayer(m.player2Id),
+          p1: getPlayer(m.player1Id, m.player1Name),
+          p2: getPlayer(m.player2Id, m.player2Name),
         });
       }
     });
@@ -229,8 +229,8 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
       // Search query filter
       if (searchQuery.trim()) {
         const q = searchQuery.trim().toLowerCase();
-        const p1 = getPlayer(m.player1Id);
-        const p2 = getPlayer(m.player2Id);
+        const p1 = getPlayer(m.player1Id, m.player1Name);
+        const p2 = getPlayer(m.player2Id, m.player2Name);
         const str = `${m.tournament} ${m.round || ''} ${p1.name} ${p2.name} ${m.date} ${m.venue} ${m.highlights || ''}`.toLowerCase();
         if (!str.includes(q)) return false;
       }
@@ -930,8 +930,8 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
             ) : (
               <div className="space-y-3">
                 {selectedDateMatches.map((match) => {
-                  const p1 = getPlayer(match.player1Id);
-                  const p2 = getPlayer(match.player2Id);
+                  const p1 = getPlayer(match.player1Id, match.player1Name);
+                  const p2 = getPlayer(match.player2Id, match.player2Name);
 
                   const isOshiMatch =
                     followedPlayerIds.has(p1.id) || followedPlayerIds.has(p2.id);
@@ -1052,12 +1052,12 @@ export const CalendarScheduleView: React.FC<CalendarScheduleViewProps> = ({
       {viewMode === 'list' && (
         <div className="space-y-2.5">
           {filteredMatches.map((match) => {
-            const p1 = getPlayer(match.player1Id);
-            const p2 = getPlayer(match.player2Id);
+            const p1 = getPlayer(match.player1Id, match.player1Name);
+            const p2 = getPlayer(match.player2Id, match.player2Name);
 
             const isOshiMatch =
               followedPlayerIds.has(p1.id) || followedPlayerIds.has(p2.id);
-            const winner = match.winnerId ? players.find((p) => p.id === match.winnerId) : null;
+            const winner = match.winnerId ? findCanonicalPlayerMatch(match.winnerId, players) : null;
             const isToday = match.date === todayDate;
 
             return (

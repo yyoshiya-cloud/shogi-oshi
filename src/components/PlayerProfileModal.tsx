@@ -34,7 +34,7 @@ interface PlayerProfileModalProps {
 
 function formatWomenJunisenClass(player: Player): string {
   if (isPlayerRetiredStatus(player)) return '';
-  if (player.heldTitles && player.heldTitles.includes('白玲')) {
+  if ((player.rank || '').includes('白玲')) {
     return '白玲（タイトル保持）';
   }
   const raw = (player.junisenClass || '').trim();
@@ -246,8 +246,8 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
     r: ShogiMonthlyResult & { isPlayerWinner: boolean; hasResult: boolean; opponentName: string; isPlayerSente: boolean }
   ) => {
     onClose();
-    const p1 = allPlayers.find((p) => p.name.replace(/\s+/g, '') === r.sente.replace(/\s+/g, ''));
-    const p2 = allPlayers.find((p) => p.name.replace(/\s+/g, '') === r.gote.replace(/\s+/g, ''));
+    const p1 = resolvePlayer(r.sentePlayerId || r.sente, allPlayers, r.sente);
+    const p2 = resolvePlayer(r.gotePlayerId || r.gote, allPlayers, r.gote);
 
     const sClean = (r.sente || '').replace(/\s+/g, '');
     const gClean = (r.gote || '').replace(/\s+/g, '');
@@ -609,7 +609,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                   <div>
                     <span className="text-zinc-500 block">生年月日</span>
                     <span className="font-semibold text-zinc-200 whitespace-pre-line">
-                      {formatBirthDateWithAge(activePlayer.birthDate)}
+                      {formatBirthDateWithAge(activePlayer.birthDate, activePlayer.age)}
                     </span>
                   </div>
                   <div>
@@ -824,6 +824,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
               {/* Statistical Charts Component */}
               <PlayerStatsCharts
                 player={activePlayer}
+                matches={matches}
                 onOpenZoom={() => setIsChartZoomOpen(true)}
               />
 
@@ -1248,6 +1249,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
       {isChartZoomOpen && (
         <YearlyChartZoomModal
           player={activePlayer}
+          matches={matches}
           isOpen={isChartZoomOpen}
           onClose={() => setIsChartZoomOpen(false)}
         />

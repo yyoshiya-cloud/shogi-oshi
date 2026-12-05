@@ -21,8 +21,13 @@ import {
   isPlayerRetired,
   isPlayerOnLeave,
   mergePreservingManualFields,
+  findCanonicalPlayerMatch,
 } from '../utils/playerUtils';
 import { getPlayerFurigana } from '../utils/playerFurigana';
+import {
+  buildAuthoritativeYearRecordsForPlayers,
+  convertFinishedMatchToMonthlyResult,
+} from '../utils/yearRecordsGenerator';
 
 let tursoClient: Client | null = null;
 let initPromise: Promise<void> | null = null;
@@ -239,10 +244,22 @@ function extractRetirementDateFromTexts(texts: unknown[]): string | undefined {
 
 const KNOWN_WOMEN_PLAYER_IDS = new Set([
   'shimai-saori',
+  'saori_shimai',
   'watanabe-mana',
+  'mana_watanabe',
   'nakakura-hiromi',
+  'hiromi_nakakura',
   'uekawa-kaori',
+  'kaori_uekawa',
   'nakai-hiroe',
+  'hiroe_nakai',
+  'kana_fukuma',
+  'nanako_hagita',
+  'yuki_muroya',
+  'ryoko_chiba',
+  'sayuri_honda',
+  'sumie_ishitaka',
+  'sayuri_takebe',
 ]);
 
 function repairLegacyPlayerFields(src: any): Player {
@@ -251,14 +268,49 @@ function repairLegacyPlayerFields(src: any): Player {
     src.type === 'women' ||
     String(src.category || '').trim().toLowerCase() === 'female' ||
     idStr.startsWith('lady-') ||
+    idStr.startsWith('jsa-lady-') ||
+    idStr.startsWith('lpsa-') ||
     KNOWN_WOMEN_PLAYER_IDS.has(idStr)
       ? 'women'
       : 'pro';
 
   const resolvedFurigana =
-    (src.furigana !== undefined ? src.furigana : undefined) ||
+    (src.furigana !== undefined && String(src.furigana).trim() !== '' ? String(src.furigana) : undefined) ||
+    (src.kana !== undefined && String(src.kana).trim() !== '' ? String(src.kana) : undefined) ||
     getPlayerFurigana({ id: idStr, name: String(src.name) }) ||
     undefined;
+
+  const explicitAge =
+    src.age !== undefined && src.age !== null && Number.isFinite(Number(src.age))
+      ? Number(src.age)
+      : undefined;
+
+  const jsonTotalTitles = Number(src.totalTitles ?? 0);
+  const rawTitleCount =
+    src.title_count !== undefined && src.title_count !== null && Number.isFinite(Number(src.title_count))
+      ? Number(src.title_count)
+      : 0;
+  const resolvedTotalTitles = Math.max(jsonTotalTitles, rawTitleCount);
+
+  const careerWins = Number(src.careerWins ?? src.win_count ?? 0);
+  const careerLosses = Number(src.careerLosses ?? src.loss_count ?? 0);
+  const careerWinRate =
+    careerWins + careerLosses > 0
+      ? Number((careerWins / (careerWins + careerLosses)).toFixed(4))
+      : Number(src.careerWinRate ?? 0);
+
+  const currentYearWins = Number(src.currentYearWins ?? src.fy2026_wins ?? 0);
+  const currentYearLosses = Number(src.currentYearLosses ?? src.fy2026_losses ?? 0);
+  const currentYearWinRate =
+    currentYearWins + currentYearLosses > 0
+      ? Number((currentYearWins / (currentYearWins + currentYearLosses)).toFixed(4))
+      : Number(src.currentYearWinRate ?? 0);
+
+  const rawPlayerNum = src.playerNumber ?? src.player_number;
+  const resolvedPlayerNumber =
+    rawPlayerNum !== undefined && rawPlayerNum !== null && Number.isFinite(Number(rawPlayerNum))
+      ? Number(rawPlayerNum)
+      : undefined;
 
   return {
     ...src,
@@ -270,8 +322,9 @@ function repairLegacyPlayerFields(src: any): Player {
     affiliation: src.affiliation || '日本将棋連盟',
     rank: String(src.rank ?? ''),
     ...(src.danRank || src.dan_rank ? { danRank: String(src.danRank || src.dan_rank) } : {}),
-    playerNumber: src.playerNumber ?? src.player_number ?? undefined,
+    playerNumber: resolvedPlayerNumber,
     photoUrl: src.photoUrl || src.photo_url || src.avatar_url || src.avatarUrl || undefined,
+    ...(explicitAge !== undefined ? { age: explicitAge } : {}),
     birthDate: String(src.birthDate ?? src.birth_date ?? ''),
     birthPlace: String(src.birthPlace ?? src.birth_place ?? src.hometown ?? ''),
     master: String(src.master ?? ''),
@@ -279,15 +332,15 @@ function repairLegacyPlayerFields(src: any): Player {
     ryuoClass: String(src.ryuoClass ?? src.ryuo_class ?? ''),
     junisenClass: String(src.junisenClass ?? src.junisen_class ?? src.meijin_class ?? ''),
     heldTitles: Array.isArray(src.heldTitles) ? src.heldTitles : [],
-    totalTitles: Number(src.totalTitles ?? 0),
+    totalTitles: resolvedTotalTitles,
     titleHistory: String(src.titleHistory ?? ''),
     ...(Array.isArray(src.eiseiTitles) ? { eiseiTitles: src.eiseiTitles } : {}),
-    careerWins: Number(src.careerWins ?? src.win_count ?? 0),
-    careerLosses: Number(src.careerLosses ?? src.loss_count ?? 0),
-    careerWinRate: Number(src.careerWinRate ?? 0),
-    currentYearWins: Number(src.currentYearWins ?? src.fy2026_wins ?? 0),
-    currentYearLosses: Number(src.currentYearLosses ?? src.fy2026_losses ?? 0),
-    currentYearWinRate: Number(src.currentYearWinRate ?? 0),
+    careerWins,
+    careerLosses,
+    careerWinRate,
+    currentYearWins,
+    currentYearLosses,
+    currentYearWinRate,
     currentYearStreak: Number(src.currentYearStreak ?? 0),
     rankingInFederation: src.rankingInFederation || {},
     colorAccent: String(src.colorAccent || '#f59e0b'),
@@ -303,6 +356,9 @@ function repairLegacyPlayerFields(src: any): Player {
     ...(Array.isArray(src.manualFields) ? { manualFields: src.manualFields } : {}),
     ...(src.retirementDate ? { retirementDate: String(src.retirementDate) } : {}),
     ...(src.leaveInfo ? { leaveInfo: src.leaveInfo } : {}),
+    ...(src.status ? { status: String(src.status) } : {}),
+    ...(src.isRetired !== undefined ? { isRetired: Boolean(src.isRetired) } : {}),
+    ...(src.titleCounts && typeof src.titleCounts === 'object' ? { titleCounts: src.titleCounts } : {}),
   } as Player;
 }
 
@@ -316,7 +372,7 @@ export function normalizePlayerRecord(raw: any): Player | null {
   // Prefer non-empty data_json fields over stale/default SQL columns
   const merged: Record<string, any> = { ...raw };
   for (const [k, v] of Object.entries(parsed || {})) {
-    if (v !== undefined) {
+    if (v !== undefined && v !== null && v !== '') {
       merged[k] = v;
     }
   }
@@ -329,23 +385,48 @@ export function normalizePlayerRecord(raw: any): Player | null {
 
 export function normalizeMatchRecord(raw: any): Match | null {
   if (!raw || !raw.id) return null;
-  const parsed = parseJsonSafe<Match>(raw.data_json, {} as Match);
+  const parsed = parseJsonSafe<any>(raw.data_json, {});
+  const rawStatus = String(raw.status || parsed.status || 'upcoming').toLowerCase();
+  const mappedStatus: Match['status'] =
+    rawStatus === 'completed' || rawStatus === 'finished'
+      ? 'finished'
+      : rawStatus === 'live'
+      ? 'live'
+      : 'upcoming';
+
+  const p1Id = String(raw.player1_id || raw.player1Id || parsed.senteId || parsed.player1Id || '');
+  const p2Id = String(raw.player2_id || raw.player2Id || parsed.goteId || parsed.player2Id || '');
+  const scheduledTime =
+    typeof parsed.scheduledAt === 'string' && parsed.scheduledAt.includes('T')
+      ? parsed.scheduledAt.slice(11, 16)
+      : '';
+  const timeStr = String(raw.time || parsed.time || scheduledTime || '10:00');
+  const roundStr = String(raw.round || parsed.round || parsed.notes || parsed.note || '');
+  const movesCount = parsed.movesCount ?? parsed.moveCount;
+  const p1Name = parsed.player1Name || parsed.senteName;
+  const p2Name = parsed.player2Name || parsed.goteName;
+
   return {
     ...parsed,
     id: String(raw.id),
     date: String(raw.date || parsed.date || '2026-01-01'),
-    time: String(raw.time || parsed.time || '10:00'),
+    time: timeStr,
     tournament: String(raw.tournament || parsed.tournament || ''),
     category: (raw.category || parsed.category || '一般棋戦') as any,
-    round: String(raw.round || parsed.round || ''),
-    player1Id: String(raw.player1_id || raw.player1Id || parsed.player1Id || ''),
-    player2Id: String(raw.player2_id || raw.player2Id || parsed.player2Id || ''),
-    status: (raw.status || parsed.status || 'upcoming') as any,
+    round: roundStr,
+    player1Id: p1Id,
+    player2Id: p2Id,
+    sentePlayerId: String(parsed.sentePlayerId || parsed.senteId || p1Id),
+    gotePlayerId: String(parsed.gotePlayerId || parsed.goteId || p2Id),
+    ...(p1Name ? { player1Name: String(p1Name) } : {}),
+    ...(p2Name ? { player2Name: String(p2Name) } : {}),
+    status: mappedStatus,
     venue: String(raw.venue || parsed.venue || ''),
-    timeControl: String(parsed.timeControl || '各5時間'),
+    timeControl: String(parsed.timeControl || '公式持ち時間'),
     broadcast: Array.isArray(parsed.broadcast) ? parsed.broadcast : [],
     kifuUrl: String(parsed.kifuUrl || ''),
     kifuMoves: Array.isArray(parsed.kifuMoves) ? parsed.kifuMoves : [],
+    ...(movesCount !== undefined && movesCount !== null ? { movesCount: Number(movesCount) } : {}),
     highlights: String(parsed.highlights || ''),
   };
 }
@@ -459,6 +540,7 @@ const CANONICAL_TABLES: CanonicalTableSpec[] = [
       'dan_rank',
       'player_number',
       'photo_url',
+      'age',
       'data_json',
       'updated_at',
     ],
@@ -472,6 +554,7 @@ const CANONICAL_TABLES: CanonicalTableSpec[] = [
       dan_rank TEXT,
       player_number INTEGER,
       photo_url TEXT,
+      age INTEGER,
       data_json TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`,
@@ -482,7 +565,6 @@ const CANONICAL_TABLES: CanonicalTableSpec[] = [
     columns: [
       'id',
       'date',
-      'time',
       'tournament',
       'category',
       'round',
@@ -496,7 +578,6 @@ const CANONICAL_TABLES: CanonicalTableSpec[] = [
     createBody: `(
       id TEXT PRIMARY KEY,
       date TEXT NOT NULL,
-      time TEXT DEFAULT '',
       tournament TEXT NOT NULL DEFAULT '',
       category TEXT NOT NULL DEFAULT '一般棋戦',
       round TEXT DEFAULT '',
@@ -524,12 +605,16 @@ const CANONICAL_TABLES: CanonicalTableSpec[] = [
   {
     name: 'player_name_history',
     pk: 'id',
-    columns: ['id', 'player_id', 'old_name', 'new_name', 'changed_at', 'note'],
+    columns: ['id', 'player_id', 'old_name', 'new_name', 'old_kana', 'new_kana', 'reason', 'effective_date', 'changed_at', 'note'],
     createBody: `(
       id TEXT PRIMARY KEY,
       player_id TEXT NOT NULL,
       old_name TEXT NOT NULL,
       new_name TEXT NOT NULL,
+      old_kana TEXT DEFAULT '',
+      new_kana TEXT DEFAULT '',
+      reason TEXT DEFAULT '',
+      effective_date TEXT DEFAULT '',
       changed_at TEXT NOT NULL,
       note TEXT DEFAULT ''
     )`,
@@ -659,12 +744,11 @@ async function migrateRowsToTable(
       }
       stmts.push({
         sql: `INSERT OR REPLACE INTO ${targetTable}
-          (id, date, time, tournament, category, round, player1_id, player2_id, status, venue, data_json, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, date, tournament, category, round, player1_id, player2_id, status, venue, data_json, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           m.id,
           persistedDate,
-          m.time || '',
           m.tournament || '',
           m.category || '一般棋戦',
           m.round || '',
@@ -1073,12 +1157,11 @@ async function writeFullDatasetToTurso(
   if (dataset.matches.length > 0 && !options.onlyMissingMatches) {
     const matchStmts = dataset.matches.map((m) => ({
       sql: `INSERT OR REPLACE INTO matches
-        (id, date, time, tournament, category, round, player1_id, player2_id, status, venue, data_json, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, date, tournament, category, round, player1_id, player2_id, status, venue, data_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         m.id,
         m.date || '',
-        m.time || '',
         m.tournament || '',
         m.category || '一般棋戦',
         m.round || '',
@@ -1278,23 +1361,31 @@ async function getSyncLogs(limit = 50): Promise<SyncLogEntry[]> {
   }));
 }
 
+function mapNameHistoryRows(rows: any[]): PlayerNameHistoryItem[] {
+  return rows.map((r) => ({
+    id: String(r.id),
+    playerId: String(r.player_id),
+    oldName: String(r.old_name),
+    newName: String(r.new_name),
+    ...(r.old_kana ? { oldKana: String(r.old_kana) } : {}),
+    ...(r.new_kana ? { newKana: String(r.new_kana) } : {}),
+    ...(r.reason ? { reason: String(r.reason) } : {}),
+    ...(r.effective_date ? { effectiveDate: String(r.effective_date) } : {}),
+    changedAt: String(r.changed_at),
+    note: r.note ? String(r.note) : undefined,
+  }));
+}
+
 export async function getNameHistory(): Promise<PlayerNameHistoryItem[]> {
   try {
     return await withTursoReadRetry(async () => {
       await ensureTursoInitialized();
       const client = getTursoClient();
       const res = await client.execute(
-        `SELECT id, player_id, old_name, new_name, changed_at, note FROM player_name_history ORDER BY changed_at DESC, id DESC`
+        `SELECT id, player_id, old_name, new_name, old_kana, new_kana, reason, effective_date, changed_at, note FROM player_name_history ORDER BY changed_at DESC, id DESC`
       );
 
-      return res.rows.map((r) => ({
-        id: String(r.id),
-        playerId: String(r.player_id),
-        oldName: String(r.old_name),
-        newName: String(r.new_name),
-        changedAt: String(r.changed_at),
-        note: r.note ? String(r.note) : undefined,
-      }));
+      return mapNameHistoryRows(res.rows as any[]);
     }, 'getNameHistory');
   } catch (err) {
     if (isTransientNetworkError(err)) {
@@ -1306,7 +1397,19 @@ export async function getNameHistory(): Promise<PlayerNameHistoryItem[]> {
 }
 
 function hydratePlayersFromRows(
-  rows: Array<{ id?: unknown; name?: unknown; former_name?: unknown; data_json?: unknown }>,
+  rows: Array<{
+    id?: unknown;
+    name?: unknown;
+    former_name?: unknown;
+    type?: unknown;
+    affiliation?: unknown;
+    rank?: unknown;
+    dan_rank?: unknown;
+    player_number?: unknown;
+    photo_url?: unknown;
+    age?: unknown;
+    data_json?: unknown;
+  }>,
   history: PlayerNameHistoryItem[]
 ): Player[] {
   const historyByPlayer = new Map<string, PlayerNameHistoryItem[]>();
@@ -1318,20 +1421,33 @@ function hydratePlayersFromRows(
   return rows.map((row) => {
     const id = String(row.id);
     const name = String(row.name);
-    const parsed = parseJsonSafe<Player>(row.data_json, {
+    const parsed = parseJsonSafe<Record<string, any>>(row.data_json, {
       id,
       name,
       type: 'pro',
-    } as Player);
+    });
     const hist = historyByPlayer.get(id);
     const formerName =
       (row.former_name ? String(row.former_name) : '') || parsed.formerName || hist?.[0]?.oldName || undefined;
+
+    const sqlAge = row.age !== null && row.age !== undefined && Number.isFinite(Number(row.age)) ? Number(row.age) : undefined;
+    const sqlPlayerNumber =
+      row.player_number !== null && row.player_number !== undefined && Number.isFinite(Number(row.player_number))
+        ? Number(row.player_number)
+        : undefined;
 
     return repairLegacyPlayerFields({
       ...parsed,
       id: parsed.id || id,
       name: parsed.name || name,
       ...(formerName ? { formerName } : {}),
+      type: parsed.type || (row.type ? String(row.type) : undefined),
+      affiliation: parsed.affiliation || (row.affiliation ? String(row.affiliation) : undefined),
+      rank: parsed.rank && String(parsed.rank).trim() ? parsed.rank : (row.rank ? String(row.rank) : ''),
+      danRank: parsed.danRank || (row.dan_rank ? String(row.dan_rank) : undefined),
+      playerNumber: parsed.playerNumber ?? sqlPlayerNumber,
+      photoUrl: parsed.photoUrl || (row.photo_url ? String(row.photo_url) : undefined),
+      ...(sqlAge !== undefined ? { age: sqlAge } : parsed.age !== undefined ? { age: parsed.age } : {}),
     });
   });
 }
@@ -1345,25 +1461,18 @@ export async function getPlayerById(id: string): Promise<Player | null> {
       const [rowsRes, histRes] = await client.batch(
         [
           {
-            sql: `SELECT id, name, former_name, data_json FROM players WHERE id = ? LIMIT 1`,
+            sql: `SELECT id, name, former_name, type, affiliation, rank, dan_rank, player_number, photo_url, age, data_json FROM players WHERE id = ? LIMIT 1`,
             args: [id],
           },
           {
-            sql: `SELECT id, player_id, old_name, new_name, changed_at, note FROM player_name_history WHERE player_id = ? ORDER BY changed_at DESC, id DESC`,
+            sql: `SELECT id, player_id, old_name, new_name, old_kana, new_kana, reason, effective_date, changed_at, note FROM player_name_history WHERE player_id = ? ORDER BY changed_at DESC, id DESC`,
             args: [id],
           },
         ],
         'read'
       );
       if (rowsRes.rows.length === 0) return null;
-      const history: PlayerNameHistoryItem[] = histRes.rows.map((r) => ({
-        id: String(r.id),
-        playerId: String(r.player_id),
-        oldName: String(r.old_name),
-        newName: String(r.new_name),
-        changedAt: String(r.changed_at),
-        note: r.note ? String(r.note) : undefined,
-      }));
+      const history = mapNameHistoryRows(histRes.rows as any[]);
       return hydratePlayersFromRows(rowsRes.rows as any[], history)[0] || null;
     }, 'getPlayerById');
   } catch (err) {
@@ -1382,19 +1491,12 @@ export async function getAllPlayers(): Promise<Player[]> {
       const client = getTursoClient();
       const [rowsRes, histRes] = await client.batch(
         [
-          `SELECT id, name, former_name, data_json FROM players ORDER BY COALESCE(player_number, 9999) ASC, name ASC`,
-          `SELECT id, player_id, old_name, new_name, changed_at, note FROM player_name_history ORDER BY changed_at DESC, id DESC`,
+          `SELECT id, name, former_name, type, affiliation, rank, dan_rank, player_number, photo_url, age, data_json FROM players ORDER BY COALESCE(player_number, 9999) ASC, name ASC`,
+          `SELECT id, player_id, old_name, new_name, old_kana, new_kana, reason, effective_date, changed_at, note FROM player_name_history ORDER BY changed_at DESC, id DESC`,
         ],
         'read'
       );
-      const history: PlayerNameHistoryItem[] = histRes.rows.map((r) => ({
-        id: String(r.id),
-        playerId: String(r.player_id),
-        oldName: String(r.old_name),
-        newName: String(r.new_name),
-        changedAt: String(r.changed_at),
-        note: r.note ? String(r.note) : undefined,
-      }));
+      const history = mapNameHistoryRows(histRes.rows as any[]);
       return hydratePlayersFromRows(rowsRes.rows as any[], history);
     }, 'getAllPlayers');
   } catch (err) {
@@ -1678,16 +1780,16 @@ export async function syncNameHistoryAndRelinkArchives(): Promise<{
   }
 
   const ALIAS_MAP: Record<string, string> = {
-    '里見香奈': 'fukuma-kana',
-    '里見': 'fukuma-kana',
-    '脇田菜々子': 'lady-nanako_hagita',
-    '脇田': 'lady-nanako_hagita',
-    '谷口由紀': 'lady-yuki_muroya',
-    '碓井涼子': 'lady-ryoko_chiba',
-    '植村小百合': 'lady-sayuri_honda',
-    '横山澄恵': 'lady-sumie_ishitaka',
-    '木村さゆり': 'lady-sayuri_takebe',
-    '藤森香織': 'uekawa-kaori',
+    '里見香奈': 'kana_fukuma',
+    '里見': 'kana_fukuma',
+    '脇田菜々子': 'nanako_hagita',
+    '脇田': 'nanako_hagita',
+    '谷口由紀': 'yuki_muroya',
+    '碓井涼子': 'ryoko_chiba',
+    '植村小百合': 'sayuri_honda',
+    '横山澄恵': 'sumie_ishitaka',
+    '木村さゆり': 'sayuri_takebe',
+    '藤森香織': 'kaori_uekawa',
   };
   for (const [k, id] of Object.entries(ALIAS_MAP)) {
     registerName(k, id);
@@ -1903,9 +2005,7 @@ export async function recordPlayerNameChange(params: {
 }
 
 function normalizeCompactNameForKey(name?: string): string {
-  return String(name || '')
-    .replace(/[\s\u3000※＊\*]/g, '')
-    .trim();
+  return normalizeShogiPlayerNameForMatch(String(name || ''));
 }
 
 function makeArchivePairKey(date?: string, p1?: string, p2?: string): string {
@@ -1986,21 +2086,49 @@ function mergeWeeklyResultsIntoArchives(
         wrSeenCountsByMonth.set(monthKey, wrCounts);
       }
 
-      const pk = makeArchivePairKey(dateStr, wr.sente || wr.senteName, wr.gote || wr.goteName);
+      const senteName = String(wr.sente || wr.senteName || '').trim();
+      const goteName = String(wr.gote || wr.goteName || '').trim();
+      const pk = makeArchivePairKey(dateStr, senteName, goteName);
       const seenInWr = (wrCounts.get(pk) || 0) + 1;
       wrCounts.set(pk, seenInWr);
 
       const existingCount = monthExistingCounts.get(pk) || 0;
       if (seenInWr > existingCount) {
+        let winner = String(wr.winner || wr.winnerName || '').trim();
+        let loser = String(wr.loser || wr.loserName || '').trim();
+        let senteMark = String(wr.senteMark || '').trim();
+        let goteMark = String(wr.goteMark || '').trim();
+        const isFusen = wr.resultType === 'fusen' || String(wr.note || wr.notes || '').includes('不戦');
+
+        const sNorm = normalizeCompactNameForKey(senteName);
+        const gNorm = normalizeCompactNameForKey(goteName);
+        const wNorm = normalizeCompactNameForKey(winner);
+
+        if (wr.winnerSide === 'sente' || (!senteMark && wNorm && wNorm === sNorm)) {
+          senteMark = senteMark || (isFusen ? '□' : '○');
+          goteMark = goteMark || (isFusen ? '■' : '●');
+          if (!winner) winner = senteName;
+          if (!loser) loser = goteName;
+        } else if (wr.winnerSide === 'gote' || (!goteMark && wNorm && wNorm === gNorm)) {
+          senteMark = senteMark || (isFusen ? '■' : '●');
+          goteMark = goteMark || (isFusen ? '□' : '○');
+          if (!winner) winner = goteName;
+          if (!loser) loser = senteName;
+        }
+
         const normalizedItem: ShogiMonthlyResult = {
           ...wr,
           id: String(wr.id || `wr-${dateStr}-${fiscalResults[monthKey].length}`),
           date: dateStr,
           month: monthKey,
-          sente: String(wr.sente || wr.senteName || ''),
-          gote: String(wr.gote || wr.goteName || ''),
+          sente: senteName,
+          gote: goteName,
           sentePlayerId: wr.sentePlayerId || wr.senteId || undefined,
           gotePlayerId: wr.gotePlayerId || wr.goteId || undefined,
+          ...(winner ? { winner } : {}),
+          ...(loser ? { loser } : {}),
+          ...(senteMark ? { senteMark } : {}),
+          ...(goteMark ? { goteMark } : {}),
           note: String(wr.note ?? wr.notes ?? ''),
           isWomen: Boolean(wr.isWomen || wr.division === 'female'),
           category: wr.category || inferMatchCategoryFromArchiveItem(wr),
@@ -2013,60 +2141,200 @@ function mergeWeeklyResultsIntoArchives(
   return { fiscalResults, weeklySchedule, weeklyResults };
 }
 
+function mergeFinishedMatchesIntoArchives(
+  fiscalResults: Record<string, ShogiMonthlyResult[]>,
+  rawMatches: Match[],
+  players: Player[]
+): void {
+  if (!Array.isArray(rawMatches) || rawMatches.length === 0) return;
+
+  const existingPairKeysByMonth = new Map<string, Set<string>>();
+  const touchedMonths = new Set<string>();
+
+  for (const m of rawMatches) {
+    const converted = convertFinishedMatchToMonthlyResult(m, players);
+    if (!converted || !/^\d{6}$/.test(converted.month)) continue;
+
+    if (!fiscalResults[converted.month]) {
+      fiscalResults[converted.month] = [];
+    }
+
+    let seenPairs = existingPairKeysByMonth.get(converted.month);
+    if (!seenPairs) {
+      seenPairs = new Set<string>();
+      for (const item of fiscalResults[converted.month]) {
+        seenPairs.add(makeArchivePairKey(item.date, item.sente, item.gote));
+      }
+      existingPairKeysByMonth.set(converted.month, seenPairs);
+    }
+
+    const pk = makeArchivePairKey(converted.date, converted.sente, converted.gote);
+    if (seenPairs.has(pk)) continue;
+    seenPairs.add(pk);
+    fiscalResults[converted.month].push(converted);
+    touchedMonths.add(converted.month);
+  }
+
+  for (const monthKey of touchedMonths) {
+    fiscalResults[monthKey].sort((a, b) => b.date.localeCompare(a.date));
+  }
+}
+
 function buildEffectiveScheduleMatches(
   rawMatches: Match[],
   weeklySchedule: Array<ShogiMonthlyResult & Record<string, any>>,
-  weeklyResults: Array<ShogiMonthlyResult & Record<string, any>>
+  weeklyResults: Array<ShogiMonthlyResult & Record<string, any>>,
+  players: Player[] = []
 ): Match[] {
+  const resolveCanonicalId = (rawId: unknown, rawName: unknown, fallbackId?: string): string => {
+    const idCandidate = String(rawId || '').trim();
+    const nameCandidate = String(rawName || '').trim();
+    if (players.length > 0) {
+      if (nameCandidate && !nameCandidate.includes('勝者')) {
+        const byName = findCanonicalPlayerMatch(nameCandidate, players);
+        if (byName) return byName.id;
+      }
+      if (idCandidate) {
+        const byId = findCanonicalPlayerMatch(idCandidate, players);
+        if (byId) return byId.id;
+      }
+    }
+    return idCandidate || nameCandidate || fallbackId || '';
+  };
+
   if (weeklySchedule.length === 0 && weeklyResults.length === 0) {
-    return rawMatches;
+    if (players.length === 0) return rawMatches;
+    return rawMatches.map((m) => {
+      const p1 = resolveCanonicalId(m.player1Id, m.player1Name);
+      const p2 = resolveCanonicalId(m.player2Id, m.player2Name);
+      const wId = m.winnerId ? resolveCanonicalId(m.winnerId, undefined) : undefined;
+      return {
+        ...m,
+        player1Id: p1,
+        player2Id: p2,
+        sentePlayerId: resolveCanonicalId(m.sentePlayerId || p1, m.player1Name, p1),
+        gotePlayerId: resolveCanonicalId(m.gotePlayerId || p2, m.player2Name, p2),
+        ...(wId ? { winnerId: wId } : {}),
+      };
+    });
   }
 
-  // Index existing matches rows by (date, sorted players) to preserve any rich metadata (venue, time, broadcast, kifuUrl)
+  // Index existing matches rows by (date, sorted canonical players) to preserve rich metadata
   const rawByPairKey = new Map<string, Match>();
   for (const m of rawMatches) {
     if (!m.date) continue;
-    const p1 = m.player1Id || m.sentePlayerId || '';
-    const p2 = m.player2Id || m.gotePlayerId || '';
+    const p1 = resolveCanonicalId(m.player1Id || m.sentePlayerId, m.player1Name);
+    const p2 = resolveCanonicalId(m.player2Id || m.gotePlayerId, m.player2Name);
     const k = `${m.date}|${[p1, p2].sort().join('|')}`;
     if (!rawByPairKey.has(k)) rawByPairKey.set(k, m);
   }
 
+  // Index weeklyResults for reconciling overlapping weeklySchedule entries
+  const wrExactMap = new Map<string, Array<{ idx: number; wr: ShogiMonthlyResult & Record<string, any> }>>();
+  const wrDatePairMap = new Map<string, Array<{ idx: number; wr: ShogiMonthlyResult & Record<string, any> }>>();
+
+  const getWrWinnerInfo = (wr: ShogiMonthlyResult & Record<string, any>) => {
+    const sName = String(wr.sente || wr.senteName || '').trim();
+    const gName = String(wr.gote || wr.goteName || '').trim();
+    const wNameRaw = String(wr.winner || wr.winnerName || '').trim();
+    const isSenteWin =
+      wr.winnerSide === 'sente' ||
+      Boolean(wr.senteMark && (wr.senteMark.includes('○') || wr.senteMark.includes('□'))) ||
+      (Boolean(wNameRaw) && normalizeCompactNameForKey(wNameRaw) === normalizeCompactNameForKey(sName));
+    const isGoteWin =
+      wr.winnerSide === 'gote' ||
+      Boolean(wr.goteMark && (wr.goteMark.includes('○') || wr.goteMark.includes('□'))) ||
+      (Boolean(wNameRaw) && normalizeCompactNameForKey(wNameRaw) === normalizeCompactNameForKey(gName));
+    const winnerName = wNameRaw || (isSenteWin ? sName : isGoteWin ? gName : '');
+    const winnerIdRaw =
+      wr.winnerId ||
+      (isSenteWin ? wr.sentePlayerId || wr.senteId : isGoteWin ? wr.gotePlayerId || wr.goteId : undefined);
+    const resolvedWinnerId = resolveCanonicalId(winnerIdRaw, winnerName);
+    return { winnerName, resolvedWinnerId };
+  };
+
+  weeklyResults.forEach((wr, idx) => {
+    const dateStr = String(wr.date || '').trim();
+    if (!dateStr) return;
+    const sName = String(wr.sente || wr.senteName || '').trim();
+    const gName = String(wr.gote || wr.goteName || '').trim();
+    const tournament = String(wr.tournament || '').trim();
+    const pairSorted = [normalizeCompactNameForKey(sName), normalizeCompactNameForKey(gName)].sort().join('|');
+    const exactKey = `${dateStr}|${tournament}|${pairSorted}`;
+    if (!wrExactMap.has(exactKey)) wrExactMap.set(exactKey, []);
+    wrExactMap.get(exactKey)!.push({ idx, wr });
+    if (!sName.includes('勝者') && !gName.includes('勝者')) {
+      const dpKey = `${dateStr}|${pairSorted}`;
+      if (!wrDatePairMap.has(dpKey)) wrDatePairMap.set(dpKey, []);
+      wrDatePairMap.get(dpKey)!.push({ idx, wr });
+    }
+  });
+
+  const consumedWrIndices = new Set<number>();
   const effective: Match[] = [];
-  const seenScheduleKeys = new Set<string>();
+  const seenWsIds = new Set<string>();
   const wsDates = new Set<string>();
 
   for (const ws of weeklySchedule) {
     const dateStr = String(ws.date || '').trim();
     if (!dateStr) continue;
+    const wsId = String(ws.id || '').trim();
+    if (wsId && seenWsIds.has(wsId)) continue;
+    if (wsId) seenWsIds.add(wsId);
     wsDates.add(dateStr);
 
     const senteName = String(ws.sente || ws.senteName || '').trim();
     const goteName = String(ws.gote || ws.goteName || '').trim();
     const tournament = String(ws.tournament || '').trim();
-    // Collapse identical placeholder duplicates (e.g. multiple "勝者 vs 勝者" on the same day & tournament)
-    const dedupKey = `${dateStr}|${tournament}|${normalizeCompactNameForKey(senteName)}|${normalizeCompactNameForKey(goteName)}`;
-    if (seenScheduleKeys.has(dedupKey)) continue;
-    seenScheduleKeys.add(dedupKey);
 
-    const p1Id = String(ws.sentePlayerId || ws.senteId || '');
-    const p2Id = String(ws.gotePlayerId || ws.goteId || '');
-    const pairKey = `${dateStr}|${[p1Id, p2Id].sort().join('|')}`;
+    const p1IdInit = resolveCanonicalId(ws.sentePlayerId || ws.senteId, senteName);
+    const p2IdInit = resolveCanonicalId(ws.gotePlayerId || ws.goteId, goteName);
+    const pairKey = `${dateStr}|${[p1IdInit, p2IdInit].sort().join('|')}`;
     const existing = rawByPairKey.get(pairKey);
+
+    const resolvedP1Id = p1IdInit || resolveCanonicalId(existing?.player1Id, senteName);
+    const resolvedP2Id = p2IdInit || resolveCanonicalId(existing?.player2Id, goteName);
+
+    // Check matching entry in weeklyResults to reconcile finished results on overlapping dates
+    const pairSorted = [normalizeCompactNameForKey(senteName), normalizeCompactNameForKey(goteName)].sort().join('|');
+    const exactList = wrExactMap.get(`${dateStr}|${tournament}|${pairSorted}`) || [];
+    let matchedWrEntry = exactList.find((item) => !consumedWrIndices.has(item.idx));
+    if (!matchedWrEntry && !senteName.includes('勝者') && !goteName.includes('勝者')) {
+      const dpList = wrDatePairMap.get(`${dateStr}|${pairSorted}`) || [];
+      matchedWrEntry = dpList.find((item) => !consumedWrIndices.has(item.idx));
+    }
+    if (matchedWrEntry) {
+      consumedWrIndices.add(matchedWrEntry.idx);
+    }
 
     const scheduledTime =
       typeof ws.scheduledAt === 'string' && ws.scheduledAt.includes('T')
         ? ws.scheduledAt.slice(11, 16)
         : '';
     const statusRaw = String(ws.status || 'scheduled').toLowerCase();
-    const mappedStatus: Match['status'] =
+    let mappedStatus: Match['status'] =
       statusRaw === 'live' ? 'live' : statusRaw === 'completed' || statusRaw === 'finished' ? 'finished' : 'upcoming';
 
-    const resolvedP1Id = String(ws.sentePlayerId || ws.senteId || existing?.player1Id || senteName || '');
-    const resolvedP2Id = String(ws.gotePlayerId || ws.goteId || existing?.player2Id || goteName || '');
+    let resolvedWinnerId: string | undefined = existing?.winnerId
+      ? resolveCanonicalId(existing.winnerId, undefined)
+      : undefined;
+    let highlightsText =
+      existing?.highlights ||
+      (senteName && goteName ? `${senteName} 対 ${goteName}（${tournament}）` : tournament);
+
+    if (matchedWrEntry) {
+      mappedStatus = 'finished';
+      const wInfo = getWrWinnerInfo(matchedWrEntry.wr);
+      if (wInfo.resolvedWinnerId) {
+        resolvedWinnerId = wInfo.resolvedWinnerId;
+      }
+      if (wInfo.winnerName) {
+        highlightsText = `${senteName} 対 ${goteName}（${tournament}）。勝者: ${wInfo.winnerName}`;
+      }
+    }
 
     effective.push({
-      id: String(ws.id),
+      id: wsId || `ws-${dateStr}-${effective.length}`,
       date: dateStr,
       time: existing?.time || scheduledTime || '10:00',
       tournament,
@@ -2076,7 +2344,10 @@ function buildEffectiveScheduleMatches(
       player2Id: resolvedP2Id,
       sentePlayerId: resolvedP1Id,
       gotePlayerId: resolvedP2Id,
+      ...(senteName ? { player1Name: senteName } : {}),
+      ...(goteName ? { player2Name: goteName } : {}),
       status: mappedStatus,
+      ...(resolvedWinnerId ? { winnerId: resolvedWinnerId } : {}),
       venue: existing?.venue || String(ws.venue || '将棋会館'),
       timeControl: existing?.timeControl || '公式持ち時間',
       broadcast: existing?.broadcast && existing.broadcast.length > 0 ? existing.broadcast : [],
@@ -2087,28 +2358,34 @@ function buildEffectiveScheduleMatches(
           ? `https://shogidb2.com/search?q=${encodeURIComponent(`${senteName} ${goteName}`)}`
           : ''),
       kifuMoves: existing?.kifuMoves || [],
-      highlights:
-        existing?.highlights ||
-        (senteName && goteName ? `${senteName} 対 ${goteName}（${tournament}）` : tournament),
+      highlights: highlightsText,
     });
   }
 
-  // Include recent completed results from weekly_results (for dates before weekly_schedule)
+  // Include all weekly_results not already reconciled into weekly_schedule
+  const seenResultIds = new Set<string>();
   const seenResultKeys = new Set<string>();
-  for (const wr of weeklyResults) {
+  weeklyResults.forEach((wr, idx) => {
+    if (consumedWrIndices.has(idx)) return;
     const dateStr = String(wr.date || '').trim();
-    if (!dateStr || wsDates.has(dateStr)) continue;
+    if (!dateStr) return;
+    const wrId = String(wr.id || '').trim();
+    if (wrId && seenResultIds.has(wrId)) return;
+
     const senteName = String(wr.sente || wr.senteName || '').trim();
     const goteName = String(wr.gote || wr.goteName || '').trim();
     const tournament = String(wr.tournament || '').trim();
     const pk = `${dateStr}|${tournament}|${[normalizeCompactNameForKey(senteName), normalizeCompactNameForKey(goteName)].sort().join('|')}`;
-    if (seenResultKeys.has(pk)) continue;
+    if (!wrId && seenResultKeys.has(pk)) return;
+    if (wrId) seenResultIds.add(wrId);
     seenResultKeys.add(pk);
 
-    const p1Id = String(wr.sentePlayerId || wr.senteId || senteName || '');
-    const p2Id = String(wr.gotePlayerId || wr.goteId || goteName || '');
+    const p1Id = resolveCanonicalId(wr.sentePlayerId || wr.senteId, senteName);
+    const p2Id = resolveCanonicalId(wr.gotePlayerId || wr.goteId, goteName);
+    const wInfo = getWrWinnerInfo(wr);
+
     effective.push({
-      id: String(wr.id),
+      id: wrId || `wr-${dateStr}-${effective.length}`,
       date: dateStr,
       time: typeof wr.scheduledAt === 'string' && wr.scheduledAt.includes('T') ? wr.scheduledAt.slice(11, 16) : '10:00',
       tournament,
@@ -2118,27 +2395,42 @@ function buildEffectiveScheduleMatches(
       player2Id: p2Id,
       sentePlayerId: p1Id,
       gotePlayerId: p2Id,
+      ...(senteName ? { player1Name: senteName } : {}),
+      ...(goteName ? { player2Name: goteName } : {}),
       status: 'finished',
-      ...(wr.winnerId ? { winnerId: String(wr.winnerId) } : {}),
+      ...(wInfo.resolvedWinnerId ? { winnerId: wInfo.resolvedWinnerId } : {}),
       venue: String(wr.venue || '将棋会館'),
       timeControl: '公式持ち時間',
       broadcast: [],
       kifuUrl: senteName && goteName ? `https://shogidb2.com/search?q=${encodeURIComponent(`${senteName} ${goteName}`)}` : '',
       kifuMoves: [],
-      highlights: wr.winner
-        ? `${senteName} 対 ${goteName}（${tournament}）。勝者: ${wr.winner}`
+      highlights: wInfo.winnerName
+        ? `${senteName} 対 ${goteName}（${tournament}）。勝者: ${wInfo.winnerName}`
         : `${senteName} 対 ${goteName}（${tournament}）`,
     });
-  }
+  });
 
   // Keep any matches table rows whose dates are outside weekly_schedule & weekly_results
   const coveredDates = new Set<string>([...wsDates, ...weeklyResults.map((w) => String(w.date || '').trim()).filter(Boolean)]);
   for (const m of rawMatches) {
     if (m.date && coveredDates.has(m.date)) continue;
-    effective.push(m);
+    const p1 = resolveCanonicalId(m.player1Id, m.player1Name);
+    const p2 = resolveCanonicalId(m.player2Id, m.player2Name);
+    const wId = m.winnerId ? resolveCanonicalId(m.winnerId, undefined) : undefined;
+    effective.push({
+      ...m,
+      player1Id: p1,
+      player2Id: p2,
+      sentePlayerId: resolveCanonicalId(m.sentePlayerId || p1, m.player1Name, p1),
+      gotePlayerId: resolveCanonicalId(m.gotePlayerId || p2, m.player2Name, p2),
+      ...(wId ? { winnerId: wId } : {}),
+    });
   }
 
-  return effective;
+  return effective.sort((a, b) => {
+    if (a.date !== b.date) return b.date.localeCompare(a.date);
+    return (a.time || '').localeCompare(b.time || '');
+  });
 }
 
 export async function getAllMatches(): Promise<Match[]> {
@@ -2146,21 +2438,25 @@ export async function getAllMatches(): Promise<Match[]> {
     return await withTursoReadRetry(async () => {
       await ensureTursoInitialized();
       const client = getTursoClient();
-      const [res, weeklyRes] = await client.batch(
+      const [res, weeklyRes, playersRes] = await client.batch(
         [
-          `SELECT data_json FROM matches ORDER BY date DESC, time ASC`,
+          `SELECT id, date, tournament, category, round, player1_id, player2_id, status, venue, data_json FROM matches ORDER BY date DESC`,
           `SELECT month, results_json FROM match_archives WHERE month IN ('weekly_schedule', 'weekly_results')`,
+          `SELECT id, name, former_name, type, affiliation, rank, dan_rank, player_number, photo_url, age, data_json FROM players`,
         ],
         'read'
       );
-      const rawMatches = res.rows.map((r) => parseJsonSafe<Match>(r.data_json, {} as Match)).filter((m) => Boolean(m && m.id));
+      const rawMatches = res.rows
+        .map((r) => normalizeMatchRecord(r))
+        .filter((m): m is Match => Boolean(m && m.id));
       const weeklyMap: Record<string, ShogiMonthlyResult[]> = {};
       for (const r of weeklyRes.rows) {
         weeklyMap[String(r.month)] = parseJsonSafe<ShogiMonthlyResult[]>(r.results_json, []);
       }
       const weeklySchedule = Array.isArray(weeklyMap['weekly_schedule']) ? weeklyMap['weekly_schedule'] : [];
       const weeklyResults = Array.isArray(weeklyMap['weekly_results']) ? weeklyMap['weekly_results'] : [];
-      return buildEffectiveScheduleMatches(rawMatches, weeklySchedule, weeklyResults);
+      const players = hydratePlayersFromRows(playersRes.rows as any[], []);
+      return buildEffectiveScheduleMatches(rawMatches, weeklySchedule, weeklyResults, players);
     }, 'getAllMatches');
   } catch (err) {
     if (isTransientNetworkError(err)) {
@@ -2177,12 +2473,11 @@ export async function upsertMatch(match: Match): Promise<Match> {
   const now = new Date().toISOString();
   await client.execute({
     sql: `INSERT OR REPLACE INTO matches
-      (id, date, time, tournament, category, round, player1_id, player2_id, status, venue, data_json, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, date, tournament, category, round, player1_id, player2_id, status, venue, data_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       match.id,
       match.date || '',
-      match.time || '',
       match.tournament || '',
       match.category || '一般棋戦',
       match.round || '',
@@ -2215,12 +2510,11 @@ export async function upsertMatchesBulk(matches: Match[], source = 'sync'): Prom
       const finishedMatch: Match = { ...parsed, status: 'finished' };
       stmts.push({
         sql: `INSERT OR REPLACE INTO matches
-          (id, date, time, tournament, category, round, player1_id, player2_id, status, venue, data_json, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, date, tournament, category, round, player1_id, player2_id, status, venue, data_json, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           finishedMatch.id,
           finishedMatch.date || '',
-          finishedMatch.time || '',
           finishedMatch.tournament || '',
           finishedMatch.category || '一般棋戦',
           finishedMatch.round || '',
@@ -2239,12 +2533,11 @@ export async function upsertMatchesBulk(matches: Match[], source = 'sync'): Prom
     if (!m || !m.id) continue;
     stmts.push({
       sql: `INSERT OR REPLACE INTO matches
-        (id, date, time, tournament, category, round, player1_id, player2_id, status, venue, data_json, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, date, tournament, category, round, player1_id, player2_id, status, venue, data_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         m.id,
         m.date || '',
-        m.time || '',
         m.tournament || '',
         m.category || '一般棋戦',
         m.round || '',
@@ -2298,12 +2591,26 @@ export async function getAllMatchArchives(
         res = await client.execute(`SELECT month, results_json FROM match_archives ORDER BY month ASC`);
       }
 
+      const [matchesRes, playersRes] = await client.batch(
+        [
+          `SELECT id, date, tournament, category, round, player1_id, player2_id, status, venue, data_json FROM matches WHERE status IN ('finished', 'completed') ORDER BY date DESC`,
+          `SELECT id, name, former_name, type, affiliation, rank, dan_rank, player_number, photo_url, age, data_json FROM players`,
+        ],
+        'read'
+      );
+
       const rawOut: Record<string, ShogiMonthlyResult[]> = {};
       for (const r of res.rows) {
         const list = parseJsonSafe<ShogiMonthlyResult[]>(r.results_json, []);
         rawOut[String(r.month)] = list;
       }
       const { fiscalResults } = mergeWeeklyResultsIntoArchives(rawOut);
+      const finishedMatches = matchesRes.rows
+        .map((r) => normalizeMatchRecord(r))
+        .filter((m): m is Match => Boolean(m && m.id));
+      const archivePlayers = hydratePlayersFromRows(playersRes.rows as any[], []);
+      mergeFinishedMatchesIntoArchives(fiscalResults, finishedMatches, archivePlayers);
+
       if (month) {
         const cleanM = month.trim();
         return fiscalResults[cleanM] ? { [cleanM]: fiscalResults[cleanM] } : {};
@@ -2589,9 +2896,9 @@ export async function getBootstrapBundle(): Promise<BootstrapBundle> {
 
       const [playersRes, matchesRes, histRes, logsRes, logsCntRes] = await client.batch(
         [
-          `SELECT id, name, former_name, data_json FROM players ORDER BY COALESCE(player_number, 9999) ASC, name ASC`,
-          `SELECT data_json FROM matches ORDER BY date DESC, time ASC`,
-          `SELECT id, player_id, old_name, new_name, changed_at, note FROM player_name_history ORDER BY changed_at DESC, id DESC`,
+          `SELECT id, name, former_name, type, affiliation, rank, dan_rank, player_number, photo_url, age, data_json FROM players ORDER BY COALESCE(player_number, 9999) ASC, name ASC`,
+          `SELECT id, date, tournament, category, round, player1_id, player2_id, status, venue, data_json FROM matches ORDER BY date DESC`,
+          `SELECT id, player_id, old_name, new_name, old_kana, new_kana, reason, effective_date, changed_at, note FROM player_name_history ORDER BY changed_at DESC, id DESC`,
           `SELECT id, sync_type, status, message, records_count, created_at FROM sync_logs ORDER BY id DESC LIMIT 30`,
           `SELECT COUNT(*) AS cnt FROM sync_logs`,
         ],
@@ -2602,19 +2909,12 @@ export async function getBootstrapBundle(): Promise<BootstrapBundle> {
         `SELECT month, fiscal_year, count, source, updated_at, results_json FROM match_archives ORDER BY month ASC`
       );
 
-      const nameHistory: PlayerNameHistoryItem[] = histRes.rows.map((r) => ({
-        id: String(r.id),
-        playerId: String(r.player_id),
-        oldName: String(r.old_name),
-        newName: String(r.new_name),
-        changedAt: String(r.changed_at),
-        note: r.note ? String(r.note) : undefined,
-      }));
+      const nameHistory = mapNameHistoryRows(histRes.rows as any[]);
 
       const players = hydratePlayersFromRows(playersRes.rows as any[], nameHistory);
       const rawMatches = matchesRes.rows
-        .map((r) => parseJsonSafe<Match>(r.data_json, {} as Match))
-        .filter((m) => Boolean(m && m.id));
+        .map((r) => normalizeMatchRecord(r))
+        .filter((m): m is Match => Boolean(m && m.id));
 
       const recentLogs: SyncLogEntry[] = logsRes.rows.map((r) => ({
         id: Number(r.id),
@@ -2648,7 +2948,9 @@ export async function getBootstrapBundle(): Promise<BootstrapBundle> {
       }
 
       const { fiscalResults, weeklySchedule, weeklyResults } = mergeWeeklyResultsIntoArchives(rawArchives);
-      const matches = buildEffectiveScheduleMatches(rawMatches, weeklySchedule, weeklyResults);
+      mergeFinishedMatchesIntoArchives(fiscalResults, rawMatches, players);
+      const matches = buildEffectiveScheduleMatches(rawMatches, weeklySchedule, weeklyResults, players);
+      const enrichedPlayers = buildAuthoritativeYearRecordsForPlayers(players, fiscalResults, nameHistory);
 
       const archiveSummariesDesc: MatchArchiveSummary[] = [];
       let totalResults = 0;
@@ -2674,12 +2976,12 @@ export async function getBootstrapBundle(): Promise<BootstrapBundle> {
         databaseId: target.dbName,
         fileSizeBytes: totalBytes,
         counts: {
-          players: players.length,
+          players: enrichedPlayers.length,
           matches: matches.length,
           match_archives: archiveSummariesDesc.length,
           match_results_total: totalResults,
           player_name_history: nameHistory.length,
-          on_leave_players: players.filter((p) => isPlayerOnLeave(p)).length,
+          on_leave_players: enrichedPlayers.filter((p) => isPlayerOnLeave(p)).length,
           sync_logs: Number(logsCntRes.rows[0]?.cnt ?? recentLogs.length),
         },
         fiscalYears: buildFiscalYearsSummary(archiveSummariesDesc),
@@ -2688,7 +2990,7 @@ export async function getBootstrapBundle(): Promise<BootstrapBundle> {
       };
 
       return {
-        players,
+        players: enrichedPlayers,
         matches,
         fiscalResults,
         nameHistory,
@@ -2726,7 +3028,7 @@ export async function getDatabaseOverview(): Promise<DbOverview> {
             (SELECT COALESCE(SUM(LENGTH(data_json)), 0) FROM matches) +
             (SELECT COALESCE(SUM(LENGTH(results_json)), 0) FROM match_archives) AS total_bytes`,
           'SELECT id, sync_type, status, message, records_count, created_at FROM sync_logs ORDER BY id DESC LIMIT 30',
-          'SELECT id, name, former_name, data_json FROM players',
+          'SELECT id, name, former_name, type, affiliation, rank, dan_rank, player_number, photo_url, age, data_json FROM players',
         ],
         'read'
       );
