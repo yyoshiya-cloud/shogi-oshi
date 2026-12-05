@@ -44,6 +44,7 @@ export interface Player {
   style: '居飛車' | '振り飛車' | 'オールラウンダー';
   ryuoClass: string; // 竜王戦 1組〜6組
   junisenClass: string; // 順位戦 A級, B級1組, etc.
+  meijinRank?: number | null; // 順位戦・女流順位戦のクラス内順位
   bloodType?: string;
   motto?: string;
   favPiece?: string;

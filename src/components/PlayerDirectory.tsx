@@ -3,7 +3,7 @@ import { Player, FollowedPlayerConfig, PlayerAffiliation } from '../types/shogi'
 import { OshiConfigModal } from './OshiConfigModal';
 import { getPlayerTotalTitles, isEiseiPlayer, formatEiseiBadgeLabel } from '../utils/titleUtils';
 import { formatPlayerName, isPlayerOnLeave, formatPlayerLeavePeriod, isPlayerRetired, isPlayerRetiredStatus, formatPlayerRetirementDate, formatPlayerRankAndDan, normalizeShogiPlayerNameForMatch, getPlayerNumberPrefix } from '../utils/playerUtils';
-import { formatProRyuoClass, formatProJunisenClass } from './PlayerProfileModal';
+import { formatProRyuoClass, formatProJunisenClass, appendMeijinRankIfMissing } from './PlayerProfileModal';
 import { OshiBadgeTag } from '../utils/badgeUtils';
 import {
   Search,
@@ -119,6 +119,64 @@ function matchRyuoFilter(p: Player, filter: string): boolean {
   }
   if (filter === '未参加') return formatted === '未参加';
   return false;
+}
+
+const WOMEN_JUNISEN_DISABLE_RYUO_OPTIONS = new Set([
+  '白玲',
+  '女流A級',
+  '女流B級',
+  '女流C級',
+  '女流D級',
+  '女流フリークラス',
+]);
+
+const RANKED_JUNISEN_OPTIONS = new Set([
+  '名人',
+  'A級',
+  'B級1組',
+  'B級2組',
+  'C級1組',
+  'C級2組',
+  '白玲',
+  '女流A級',
+  '女流B級',
+  '女流C級',
+  '女流D級',
+]);
+
+const FREE_CLASS_JUNISEN_OPTIONS = new Set([
+  'フリークラス',
+  '女流フリークラス',
+]);
+
+function extractJunisenStandingRank(player: Player): number {
+  const jc = normalizeRankForFilter((player.junisenClass || '').trim());
+  if (jc === '名人' || jc.includes('名人') || jc === '白玲' || jc.includes('白玲') || (player.type === 'women' && (player.rank || '').includes('白玲'))) {
+    return 0;
+  }
+  const rankMatch = jc.match(/(\d+)\s*位/);
+  if (rankMatch) {
+    const parsed = parseInt(rankMatch[1], 10);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  const rawMr = player.meijinRank ?? (player as Player & { meijin_rank?: number | null }).meijin_rank;
+  if (typeof rawMr === 'number' && Number.isFinite(rawMr) && rawMr > 0) {
+    return rawMr;
+  }
+  return 9999;
+}
+
+function extractRyuoStandingRank(player: Player): number {
+  const rc = normalizeRankForFilter((player.ryuoClass || '').trim());
+  if (rc === '竜王' || (rc.includes('竜王') && !rc.includes('組'))) {
+    return 0;
+  }
+  const rankMatch = rc.match(/(\d+)\s*位/);
+  if (rankMatch) {
+    const parsed = parseInt(rankMatch[1], 10);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return 9999;
 }
 
 const PRO_RANKS = ['九段', '八段', '七段', '六段', '五段', '四段'];
@@ -242,7 +300,7 @@ const PlayerCardItem = memo(({ player, isFollowed, followConfig, mode = 'directo
             !['-', '－', '参加棋戦', '未参加', 'なし', '順位戦なし', '女流順位戦なし'].includes(player.junisenClass.trim()) && (
             <div className="flex items-center gap-1.5 flex-wrap my-1">
               <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-zinc-800/90 text-zinc-300 border border-zinc-700">
-                女流順位戦 {player.junisenClass}
+                女流順位戦 {appendMeijinRankIfMissing(player.junisenClass, player)}
               </span>
             </div>
           )}
@@ -382,8 +440,26 @@ export const PlayerDirectory: React.FC<PlayerDirectoryProps> = ({
   const [rankFilter, setRankFilter] = useState<string>('all');
   const [junisenFilter, setJunisenFilter] = useState<string>('all');
   const [ryuoFilter, setRyuoFilter] = useState<string>('all');
-  const [sortBy, setSortBy] = useState<'number' | 'wins' | 'winrate' | 'titles'>('number');
+  const [sortBy, setSortBy] = useState<'number' | 'classRank' | 'wins' | 'winrate' | 'titles'>('number');
   const [configuringPlayer, setConfiguringPlayer] = useState<{ player: Player; config?: FollowedPlayerConfig | null } | null>(null);
+
+  const isRyuoDisabled = WOMEN_JUNISEN_DISABLE_RYUO_OPTIONS.has(junisenFilter);
+  const isRankedJunisenSelected = RANKED_JUNISEN_OPTIONS.has(junisenFilter);
+  const isFreeClassSelected = FREE_CLASS_JUNISEN_OPTIONS.has(junisenFilter);
+
+  const handleJunisenFilterChange = (nextJunisen: string) => {
+    setJunisenFilter(nextJunisen);
+    if (WOMEN_JUNISEN_DISABLE_RYUO_OPTIONS.has(nextJunisen)) {
+      setRyuoFilter('all');
+    }
+    if (FREE_CLASS_JUNISEN_OPTIONS.has(nextJunisen)) {
+      setSortBy('number');
+    } else if (RANKED_JUNISEN_OPTIONS.has(nextJunisen)) {
+      setSortBy('classRank');
+    } else if (nextJunisen === 'all' && sortBy === 'classRank') {
+      setSortBy('number');
+    }
+  };
 
   const followedMap = useMemo(() => {
     return new Map(followedList.map((f) => [f.playerId, f]));
@@ -499,6 +575,22 @@ export const PlayerDirectory: React.FC<PlayerDirectoryProps> = ({
         return true;
       })
       .sort((a, b) => {
+        if (isFreeClassSelected && sortBy === 'number') {
+          return (a.playerNumber ?? 9999) - (b.playerNumber ?? 9999);
+        }
+        if (sortBy === 'classRank') {
+          if (isRankedJunisenSelected) {
+            const rankDiff = extractJunisenStandingRank(a) - extractJunisenStandingRank(b);
+            if (rankDiff !== 0) return rankDiff;
+          } else if (ryuoFilter !== 'all') {
+            const rankDiff = extractRyuoStandingRank(a) - extractRyuoStandingRank(b);
+            if (rankDiff !== 0) return rankDiff;
+          }
+          return (
+            (a.type === 'women' ? 1 : 0) - (b.type === 'women' ? 1 : 0) ||
+            (a.playerNumber ?? 9999) - (b.playerNumber ?? 9999)
+          );
+        }
         if (sortBy === 'wins') {
           return b.careerWins - a.careerWins;
         }
@@ -513,10 +605,10 @@ export const PlayerDirectory: React.FC<PlayerDirectoryProps> = ({
         }
         return (
           (a.type === 'women' ? 1 : 0) - (b.type === 'women' ? 1 : 0) ||
-          (a.playerNumber || 999) - (b.playerNumber || 999)
+          (a.playerNumber ?? 9999) - (b.playerNumber ?? 9999)
         );
       });
-  }, [players, followedMap, filterType, affiliationFilter, titleFilter, statusFilter, rankFilter, junisenFilter, ryuoFilter, searchQuery, sortBy]);
+  }, [players, followedMap, filterType, affiliationFilter, titleFilter, statusFilter, rankFilter, junisenFilter, ryuoFilter, searchQuery, sortBy, isFreeClassSelected, isRankedJunisenSelected]);
 
   return (
     <div className="space-y-6 pb-12 animate-fade-in">
@@ -566,9 +658,12 @@ export const PlayerDirectory: React.FC<PlayerDirectoryProps> = ({
             <SlidersHorizontal size={15} className="text-zinc-400 shrink-0" />
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
+              onChange={(e) => setSortBy(e.target.value as 'number' | 'classRank' | 'wins' | 'winrate' | 'titles')}
               className="bg-zinc-950 border border-zinc-800 text-zinc-200 text-xs rounded-xl px-3 py-2.5 focus:outline-none focus:border-amber-500/60 transition w-full sm:w-auto"
             >
+              {isRankedJunisenSelected && (
+                <option value="classRank">並び順: 順位昇順</option>
+              )}
               <option value="number">並び順: 棋士番号順</option>
               <option value="titles">並び順: 通算獲得タイトル数</option>
               <option value="wins">並び順: 通算勝利数多い順</option>
@@ -879,7 +974,7 @@ export const PlayerDirectory: React.FC<PlayerDirectoryProps> = ({
               <select
                 id="junisen-filter"
                 value={junisenFilter}
-                onChange={(e) => setJunisenFilter(e.target.value)}
+                onChange={(e) => handleJunisenFilterChange(e.target.value)}
                 className={`bg-zinc-950 border text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-amber-500/60 transition w-full cursor-pointer font-medium ${
                   junisenFilter !== 'all'
                     ? 'border-amber-500/80 text-amber-300 font-bold bg-amber-950/20'
@@ -909,18 +1004,27 @@ export const PlayerDirectory: React.FC<PlayerDirectoryProps> = ({
 
             {/* 竜王戦クラス Dropdown */}
             <div className="flex items-center gap-2 flex-1">
-              <label htmlFor="ryuo-filter" className="text-zinc-400 font-semibold text-xs whitespace-nowrap shrink-0 flex items-center gap-1">
-                <Trophy size={13} className="text-amber-400" />
+              <label
+                htmlFor="ryuo-filter"
+                className={`font-semibold text-xs whitespace-nowrap shrink-0 flex items-center gap-1 transition-colors ${
+                  isRyuoDisabled ? 'text-zinc-600' : 'text-zinc-400'
+                }`}
+              >
+                <Trophy size={13} className={isRyuoDisabled ? 'text-zinc-600' : 'text-amber-400'} />
                 <span>竜王戦:</span>
               </label>
               <select
                 id="ryuo-filter"
-                value={ryuoFilter}
+                disabled={isRyuoDisabled}
+                value={isRyuoDisabled ? 'all' : ryuoFilter}
                 onChange={(e) => setRyuoFilter(e.target.value)}
-                className={`bg-zinc-950 border text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-amber-500/60 transition w-full cursor-pointer font-medium ${
-                  ryuoFilter !== 'all'
-                    ? 'border-amber-500/80 text-amber-300 font-bold bg-amber-950/20'
-                    : 'border-zinc-800 text-zinc-200'
+                title={isRyuoDisabled ? '女流順位戦選択時は竜王戦クラスは選択できません' : undefined}
+                className={`border text-xs rounded-xl px-3 py-2 focus:outline-none transition w-full font-medium ${
+                  isRyuoDisabled
+                    ? 'bg-zinc-950 border-zinc-900 text-zinc-600 opacity-40 cursor-not-allowed'
+                    : ryuoFilter !== 'all'
+                    ? 'bg-amber-950/20 border-amber-500/80 text-amber-300 font-bold focus:border-amber-500/60 cursor-pointer'
+                    : 'bg-zinc-950 border-zinc-800 text-zinc-200 focus:border-amber-500/60 cursor-pointer'
                 }`}
               >
                 <option value="all">竜王戦クラス: すべて</option>
@@ -942,6 +1046,9 @@ export const PlayerDirectory: React.FC<PlayerDirectoryProps> = ({
                 onClick={() => {
                   setJunisenFilter('all');
                   setRyuoFilter('all');
+                  if (sortBy === 'classRank') {
+                    setSortBy('number');
+                  }
                 }}
                 className="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-300 font-bold text-xs border border-amber-500/30 transition shrink-0 cursor-pointer flex items-center justify-center gap-1"
                 title="クラス指定を解除"
@@ -990,6 +1097,9 @@ export const PlayerDirectory: React.FC<PlayerDirectoryProps> = ({
                 setRankFilter('all');
                 setJunisenFilter('all');
                 setRyuoFilter('all');
+                if (sortBy === 'classRank') {
+                  setSortBy('number');
+                }
               }}
               className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs transition shadow cursor-pointer"
             >

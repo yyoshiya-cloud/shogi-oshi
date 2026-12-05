@@ -32,6 +32,25 @@ interface PlayerProfileModalProps {
   onSelectMatch: (match: Match) => void;
 }
 
+export function appendMeijinRankIfMissing(rawClass: string, player: Player): string {
+  const clean = (rawClass || '').trim();
+  if (!clean) return clean;
+  if (
+    clean === '名人' ||
+    clean === '白玲' ||
+    clean.includes('フリークラス') ||
+    clean.includes('より') ||
+    /[0-9０-９]+\s*位/.test(clean)
+  ) {
+    return clean;
+  }
+  const rawMr = player.meijinRank ?? (player as Player & { meijin_rank?: number | null }).meijin_rank;
+  if (typeof rawMr === 'number' && Number.isFinite(rawMr) && rawMr > 0) {
+    return `${clean} ${rawMr}位`;
+  }
+  return clean;
+}
+
 function formatWomenJunisenClass(player: Player): string {
   if (isPlayerRetiredStatus(player)) return '';
   if ((player.rank || '').includes('白玲')) {
@@ -53,7 +72,7 @@ function formatWomenJunisenClass(player: Player): string {
     return '';
   }
   const clean = raw.replace(/^白玲戦/g, '').trim();
-  return clean;
+  return appendMeijinRankIfMissing(clean, player);
 }
 
 export function formatProRyuoClass(player: Player): string {
@@ -69,7 +88,7 @@ export function formatProJunisenClass(player: Player): string {
   if (isPlayerRetiredStatus(player)) return '';
   if (player.type === 'women') return '未参加';
   if (player.junisenClass && player.junisenClass !== '-' && player.junisenClass !== '参加棋戦' && player.junisenClass !== '順位戦参加') {
-    return player.junisenClass;
+    return appendMeijinRankIfMissing(player.junisenClass, player);
   }
   return '未参加';
 }
